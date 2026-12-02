@@ -248,7 +248,8 @@ QuicCryptoUninitialize(
         Crypto->ResumptionTicket = NULL;
     }
     if (Crypto->TlsState.NegotiatedAlpn != NULL &&
-        QuicConnIsServer(QuicCryptoGetConnection(Crypto))) {
+        QuicConnIsServer(QuicCryptoGetConnection(Crypto)) &&
+        !Crypto->TlsState.PeerTPDeferred) {
         if (Crypto->TlsState.NegotiatedAlpn != Crypto->TlsState.SmallAlpnBuffer) {
             CXPLAT_FREE(Crypto->TlsState.NegotiatedAlpn, QUIC_POOL_ALPN);
         }
@@ -298,7 +299,7 @@ QuicCryptoInitializeTls(
     Crypto->TlsState.BufferTotalLength = 0;
 
     TlsConfig.IsServer = IsServer;
-    if (IsServer) {
+    if (IsServer && !Crypto->TlsState.PeerTPDeferred) {
         TlsConfig.AlpnBuffer = Crypto->TlsState.NegotiatedAlpn;
         TlsConfig.AlpnBufferLength = 1 + Crypto->TlsState.NegotiatedAlpn[0];
     } else {
@@ -1364,11 +1365,12 @@ QuicConnReceiveTP(
     _In_reads_(TPLength) const uint8_t* TPBuffer
     )
 {
-    CXPLAT_DBG_ASSERT(QuicConnIsClient(Connection));
+    BOOLEAN Client = QuicConnIsClient(Connection);
+    CXPLAT_DBG_ASSERT(Client || Connection->Crypto.TlsState.PeerTPDeferred);
 
     if (!QuicCryptoTlsDecodeTransportParameters(
             Connection,
-            TRUE,
+            Client,
             TPBuffer,
             TPLength,
             &Connection->PeerTransportParams)) {
@@ -1916,13 +1918,13 @@ QuicCryptoProcessData(
             // SNI) to match the connection to a listener.
             //
             CXPLAT_DBG_ASSERT(BufferOffset == 0);
-            QUIC_NEW_CONNECTION_INFO Info = {0};
+            QUIC_CLIENT_HELLO Hello = {0};
             Status =
                 QuicCryptoTlsReadInitial(
                     Connection,
                     Buffer.Buffer,
                     Buffer.Length,
-                    &Info);
+                    &Hello);
             if (QUIC_FAILED(Status)) {
                 QuicConnTransportError(
                     Connection,
@@ -1935,30 +1937,35 @@ QuicCryptoProcessData(
                 goto Error;
             }
 
-            Status =
-                QuicConnProcessPeerTransportParameters(Connection, FALSE);
-            if (QUIC_FAILED(Status)) {
-                //
-                // Communicate error up the stack to perform Incompatible
-                // Version Negotiation.
-                //
-                goto Error;
+            QUIC_PATH* ActivePath = QuicPathGetActive(&Connection->Paths);
+            Hello.Info.LocalAddress = &ActivePath->Route.LocalAddress;
+            Hello.Info.RemoteAddress = &ActivePath->Route.RemoteAddress;
+            QUIC_LISTENER* Listener =
+                QuicBindingGetListener(ActivePath->Binding, Connection, &Hello.Info, Hello.EchOffered);
+            Crypto->TlsState.EchListener = Listener != NULL && Listener->EchEnabled;
+            Crypto->TlsState.PeerTPDeferred = Crypto->TlsState.EchListener && Hello.EchOffered;
+            if (!Crypto->TlsState.PeerTPDeferred) {
+                Status = QuicCryptoTlsApplyClientHello(Connection, &Hello);
+                if (QUIC_FAILED(Status)) {
+                    //
+                    // Communicate error up the stack to perform Incompatible
+                    // Version Negotiation.
+                    //
+                    if (Listener != NULL) {
+                        QuicListenerStartRelease(Listener, TRUE);
+                    }
+                    goto Error;
+                }
             }
 
             QuicRecvBufferDrain(&Crypto->RecvBuffer, 0);
             QuicCryptoValidate(Crypto);
 
-            Info.QuicVersion = Connection->Stats.QuicVersion;
-            QUIC_PATH* ActivePath = QuicPathGetActive(&Connection->Paths);
-            Info.LocalAddress = &ActivePath->Route.LocalAddress;
-            Info.RemoteAddress = &ActivePath->Route.RemoteAddress;
-            Info.CryptoBufferLength = Buffer.Length;
-            Info.CryptoBuffer = Buffer.Buffer;
+            Hello.Info.QuicVersion = Connection->Stats.QuicVersion;
+            Hello.Info.CryptoBufferLength = Buffer.Length;
+            Hello.Info.CryptoBuffer = Buffer.Buffer;
 
-            QuicBindingAcceptConnection(
-                ActivePath->Binding,
-                Connection,
-                &Info);
+            QuicBindingAcceptConnection(Listener, Connection, &Hello.Info);
 
             if (Connection->TlsSecrets != NULL &&
                 !Connection->State.HandleClosed &&

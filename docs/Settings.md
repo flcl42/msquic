@@ -226,6 +226,24 @@ These parameters are accessed by calling [GetParam](./api/GetParam.md) or [SetPa
 | `QUIC_PARAM_TLS_HANDSHAKE_INFO`<br> 0     | QUIC_HANDSHAKE_INFO       | Get-only  | Called in the `QUIC_CONNECTION_EVENT_CONNECTED` event to get the cryptographic parameters negotiated in the handshake.    |
 | `QUIC_PARAM_TLS_NEGOTIATED_ALPN`<br> 1    | uint8_t[] (max 255 bytes) | Get-only  | Called in the `QUIC_CONNECTION_EVENT_CONNECTED` event to get the negotiated ALPN.                                         |
 
+## Encrypted ClientHello in Nethermind.MsQuic
+
+The fork's OpenSSL provider supports shared-mode TLS 1.3 Encrypted ClientHello. The bundled build uses OpenSSL 4.1.1. For an external OpenSSL, use 4.0.4 or newer in the 4.0 series, or 4.1.1 or later. These versions support QUIC's transport-parameter extension across a TLS HelloRetryRequest. Applications can query the following parameters through the normal MsQuic v2 API. [RFC 9849](https://www.rfc-editor.org/rfc/rfc9849.html) · [OpenSSL HelloRetryRequest fix](https://github.com/openssl/openssl/issues/33231)
+
+| Handle | Parameter | Operation and representation |
+|---|---|---|
+| Global | `QUIC_PARAM_GLOBAL_TLS_ECH_CAPABLE` | Read a `BOOLEAN`. True means the provider was built with ECH support. |
+| Client configuration | `QUIC_PARAM_CONFIGURATION_ECH_CONFIG_LIST` | Set the binary, length-prefixed ECHConfigList obtained from a trusted source. Pass the private TLS DNS name to `ConnectionStart`. |
+| Server configuration | `QUIC_PARAM_CONFIGURATION_ECH_KEYS` | Set PEM bytes containing the private key and corresponding `ECHCONFIG` block in OpenSSL's ECH store format. |
+| Listener | `QUIC_PARAM_LISTENER_ECH_ENABLED` | Set a `BOOLEAN` to true before `ListenerStart` to enable routing on the public cover and negotiating the inner protocol. The default is false. |
+| Connection | `QUIC_PARAM_TLS_ECH_INNER_SERVER_NAME` | Read the accepted inner DNS name during `QUIC_CONNECTION_EVENT_CONNECTED`. The output is bytes without a terminating NUL. An ordinary or rejected outer handshake has no accepted inner name. |
+
+Set ECH parameters after loading the TLS credential and before starting connections. A successful configuration change applies to subsequent connections. An ECH-configured client requires an accepted inner handshake. Shared-mode servers can also serve ordinary TLS clients. An application that requires ECH must check the inner name before admitting application traffic. The `NEW_CONNECTION` event precedes ECH decryption and its name is the outer routing name. Bind a dedicated listener or route the public cover protocol to the listener that owns the ECH keys when sharing an endpoint.
+
+The client uses its configured ALPN list in both ClientHello messages. Choose protocols suitable for public advertisement. The Nethermind light client uses `h3` on both hops. HTTP service names are carried inside the encrypted connection.
+
+The existing preview `ConnectionExportKeyingMaterial` function derives the regular TLS 1.3 exporter from the negotiated handshake. Call it in `CONNECTED` on both peers. A server may release its TLS state immediately after that callback. [TLS exporters](https://www.rfc-editor.org/rfc/rfc8446.html#section-7.5)
+
 ## Schannel-only TLS Parameters
 
 These parameters are access by calling [GetParam](./api/GetParam.md) or [SetParam](./api/SetParam.md) with `QUIC_PARAM_TLS_SCHANNEL_*` and a Connection object handle.

@@ -57,6 +57,7 @@ typedef struct QUIC_LISTENER {
     // Indicates the listener is constrained to a specific partition.
     //
     BOOLEAN Partitioned : 1;
+    BOOLEAN EchEnabled : 1;
 
     //
     // The thread ID that the listener is actively indicating a stop compelete

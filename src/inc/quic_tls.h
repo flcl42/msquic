@@ -251,6 +251,13 @@ typedef struct CXPLAT_TLS_PROCESS_STATE {
     BOOLEAN SessionResumed : 1;
 
     //
+    // An ECH-bearing Initial can contain cover transport parameters. Use the
+    // parameters from the ClientHello actually processed by TLS (RFC 9849).
+    //
+    BOOLEAN PeerTPDeferred : 1;
+    BOOLEAN EchListener : 1;
+
+    //
     // Indicates the state of early data support.
     //
     CXPLAT_TLS_EARLY_DATA_STATE EarlyDataState;
@@ -327,7 +334,8 @@ typedef struct CXPLAT_TLS_PROCESS_STATE {
     QUIC_PACKET_KEY* WriteKeys[QUIC_PACKET_KEY_COUNT];
 
     //
-    // (Server-Connection-Only) ClientAlpnList cache params (in TLS format)
+    // On the server, the outer client list used to select a configuration, or
+    // the listener's allowed protocols if selection is deferred to TLS for ECH.
     //
     const uint8_t* ClientAlpnList;
     uint16_t ClientAlpnListLength;
@@ -353,6 +361,12 @@ typedef CXPLAT_SEC_CONFIG_CREATE_COMPLETE *CXPLAT_SEC_CONFIG_CREATE_COMPLETE_HAN
 _IRQL_requires_max_(DISPATCH_LEVEL)
 QUIC_TLS_PROVIDER
 CxPlatTlsGetProvider(
+    void
+    );
+
+_IRQL_requires_max_(DISPATCH_LEVEL)
+BOOLEAN
+CxPlatTlsSupportsEch(
     void
     );
 

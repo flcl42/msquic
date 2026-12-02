@@ -379,7 +379,8 @@ QUIC_LISTENER*
 QuicBindingGetListener(
     _In_ QUIC_BINDING* Binding,
     _In_ QUIC_CONNECTION* Connection,
-    _Inout_ QUIC_NEW_CONNECTION_INFO* Info
+    _Inout_ QUIC_NEW_CONNECTION_INFO* Info,
+    _In_ BOOLEAN EchOffered
     );
 
 //
@@ -408,7 +409,7 @@ QuicBindingUnregisterListener(
 _IRQL_requires_max_(PASSIVE_LEVEL)
 void
 QuicBindingAcceptConnection(
-    _In_ QUIC_BINDING* Binding,
+    _In_opt_ QUIC_LISTENER* Listener,
     _In_ QUIC_CONNECTION* Connection,
     _In_ QUIC_NEW_CONNECTION_INFO* Info
     );

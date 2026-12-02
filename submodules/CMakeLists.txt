@@ -13,30 +13,34 @@ project(OpenSSLQuic)
 set(QUIC_BUILD_DIR ${CMAKE_CURRENT_BINARY_DIR})
 option(QUIC_USE_SYSTEM_LIBCRYPTO "Use system libcrypto if quictls TLS" OFF)
 
-if(QUIC_TLS_LIB STREQUAL "quictls" OR QUIC_TLS_LIB STREQUAL "openssl")
-    message(STATUS "Configuring for OpenSSL 3.x")
+if(QUIC_TLS_LIB STREQUAL "quictls")
     set(EXPECTED_OPENSSL_VERSION 3.0)
-    if(QUIC_TLS_LIB STREQUAL "quictls")
-        set(QUIC_OPENSSL quictls)
-    else()
-        set(QUIC_OPENSSL openssl)
-    endif()
+    set(QUIC_OPENSSL quictls)
+elseif(QUIC_TLS_LIB STREQUAL "openssl")
+    set(QUIC_OPENSSL openssl)
 else()
     message(FATAL_ERROR "Unsupported QUIC_TLS_LIB ${QUIC_TLS_LIB}")
 endif()
+message(STATUS "Configuring bundled ${QUIC_OPENSSL}")
 
 set(OPENSSL_DIR ${QUIC_BUILD_DIR}/${QUIC_OPENSSL})
 
 set(OPENSSL_CONFIG_FLAGS
-    enable-tls1_3 no-makedepend no-dgram no-ssl3 no-psk no-srp
+    enable-tls1_3 no-makedepend no-dgram no-psk no-srp
 
-    no-zlib no-egd no-idea no-rc5 no-rc4 no-afalgeng
+    no-zlib no-egd no-idea no-rc5 no-rc4
     no-comp no-cms no-ct no-srp no-srtp no-ts no-gost no-dso no-ec2m
-    no-tls1 no-tls1_1 no-tls1_2 no-dtls no-dtls1 no-dtls1_2 no-ssl
-    no-ssl3-method no-tls1-method no-tls1_1-method no-tls1_2-method no-dtls1-method no-dtls1_2-method
+    no-tls1 no-tls1_1 no-tls1_2 no-dtls no-dtls1 no-dtls1_2
+    no-tls1-method no-tls1_1-method no-tls1_2-method no-dtls1-method no-dtls1_2-method
     no-siphash no-whirlpool no-aria no-bf no-blake2 no-sm2 no-sm3 no-sm4 no-camellia no-cast no-md4 no-mdc2 no-ocb no-rc2 no-rmd160 no-scrypt no-seed
     no-weak-ssl-ciphers no-shared no-tests
-    no-uplink no-cmp no-fips no-padlockeng no-siv no-legacy no-dtls no-deprecated --libdir=lib)
+    no-uplink no-cmp no-fips no-siv no-legacy no-dtls no-deprecated --libdir=lib)
+
+if(QUIC_TLS_LIB STREQUAL "openssl")
+    list(APPEND OPENSSL_CONFIG_FLAGS enable-ech)
+else()
+    list(APPEND OPENSSL_CONFIG_FLAGS no-ssl3 no-afalgeng no-ssl no-ssl3-method no-padlockeng)
+endif()
 
 if (WIN32)
 
@@ -111,7 +115,7 @@ if (WIN32)
     # Create working and output directories as needed
     file(MAKE_DIRECTORY ${OPENSSL_DIR}/debug/include)
     file(MAKE_DIRECTORY ${OPENSSL_DIR}/release/include)
-    file(MAKE_DIRECTORY ${QUIC_BUILD_DIR}/${QUIC_OPENSSL}/quictls/debug)
+    file(MAKE_DIRECTORY ${QUIC_BUILD_DIR}/submodules/${QUIC_OPENSSL}/debug)
     file(MAKE_DIRECTORY ${QUIC_BUILD_DIR}/submodules/${QUIC_OPENSSL}/release)
 
     # Configure steps for debug and release variants
@@ -356,19 +360,7 @@ else()
     )
 
     if (QUIC_USE_SYSTEM_LIBCRYPTO)
-        if (QUIC_TLS_LIB STREQUAL "openssl")
-            include(FindOpenSSL)
-            if (OPENSSL_FOUND)
-                if (OPENSSL_VERSION VERSION_GREATER_EQUAL "3.5.0")
-                    # openssl TLS provider links both system libcrypto and libssl dynamically.
-                    target_link_libraries(OpenSSLQuic INTERFACE OpenSSL::Crypto OpenSSL::SSL)
-                else()
-                    message(FATAL_ERROR "OpenSSL 3.5.0 or later required for openssl TLS provider, found ${OPENSSL_VERSION}")
-                endif()
-            else()
-                message(FATAL_ERROR "System OpenSSL not found when requested")
-            endif()
-        elseif(QUIC_TLS_LIB STREQUAL "quictls")
+        if(QUIC_TLS_LIB STREQUAL "quictls")
             include(FindOpenSSL)
             if (OPENSSL_FOUND)
                 # Get Major.Minor so 3.0 can match 3.0.2.

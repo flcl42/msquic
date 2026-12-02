@@ -860,6 +860,19 @@ QuicListenerParamSet(
         const void* Buffer
     )
 {
+    if (Param == QUIC_PARAM_LISTENER_ECH_ENABLED) {
+        if (Buffer == NULL || BufferLength != sizeof(BOOLEAN) || *(const BOOLEAN*)Buffer > 1) {
+            return QUIC_STATUS_INVALID_PARAMETER;
+        }
+        if (!Listener->Stopped) {
+            return QUIC_STATUS_INVALID_STATE;
+        }
+        if (*(const BOOLEAN*)Buffer && !CxPlatTlsSupportsEch()) {
+            return QUIC_STATUS_NOT_SUPPORTED;
+        }
+        Listener->EchEnabled = *(const BOOLEAN*)Buffer;
+        return QUIC_STATUS_SUCCESS;
+    }
     if (Param == QUIC_PARAM_LISTENER_CIBIR_ID) {
         if (!Listener->Stopped) {
             return QUIC_STATUS_INVALID_STATE;
@@ -949,6 +962,18 @@ QuicListenerParamGet(
     QUIC_STATUS Status;
 
     switch (Param) {
+
+    case QUIC_PARAM_LISTENER_ECH_ENABLED:
+        if (*BufferLength < sizeof(BOOLEAN)) {
+            *BufferLength = sizeof(BOOLEAN);
+            return QUIC_STATUS_BUFFER_TOO_SMALL;
+        }
+        if (Buffer == NULL) {
+            return QUIC_STATUS_INVALID_PARAMETER;
+        }
+        *BufferLength = sizeof(BOOLEAN);
+        *(BOOLEAN*)Buffer = Listener->EchEnabled;
+        return QUIC_STATUS_SUCCESS;
 
     case QUIC_PARAM_LISTENER_LOCAL_ADDRESS:
 

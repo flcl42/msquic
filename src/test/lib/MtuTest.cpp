@@ -316,7 +316,8 @@ QuicTestMtuDiscovery(const MtuArgs& Params)
     MsQuicRegistration Registration(true);
     TEST_QUIC_SUCCEEDED(Registration.GetInitStatus());
 
-    const uint16_t MinimumMtu = RaiseMinimumMtu ? 1360 : 1248;
+    const uint16_t ConfiguredMinimumMtu = RaiseMinimumMtu ? 1360 : 1228;
+    const uint16_t MinimumMtu = RaiseMinimumMtu ? 1360 : (Family == 4 ? 1228 : 1248);
 #if defined(QUIC_API_ENABLE_PREVIEW_FEATURES)
     const uint16_t MaximumMtu = UseQTIP ? 1488 : 1500; // reserve 12B for TCP header
 #else
@@ -325,7 +326,7 @@ QuicTestMtuDiscovery(const MtuArgs& Params)
 
     MsQuicAlpn Alpn("MsQuicTest");
     MsQuicSettings Settings;
-    Settings.SetMinimumMtu(MinimumMtu).SetMaximumMtu(MaximumMtu).SetIdleTimeoutMs(30000).SetDisconnectTimeoutMs(30000);
+    Settings.SetMinimumMtu(ConfiguredMinimumMtu).SetMaximumMtu(MaximumMtu).SetIdleTimeoutMs(30000).SetDisconnectTimeoutMs(30000);
 
     MsQuicConfiguration ServerConfiguration(Registration, Alpn, Settings, ServerSelfSignedCredConfig);
     TEST_QUIC_SUCCEEDED(ServerConfiguration.GetInitStatus());

@@ -213,6 +213,7 @@ TEST_F(PathTest, GetPathForPacketReturnsExistingPath)
 TEST_F(PathTest, GetPathForPacketCreatesNewPath)
 {
     InitializePaths(2);
+    Connection.Settings.MinimumMtu = 1228;
     Connection.State.HandshakeConfirmed = TRUE;
     Connection.Paths.Paths[0].DestCid = EmptyCid;
     Connection.Paths.Paths[0].Binding =
@@ -245,7 +246,8 @@ TEST_F(PathTest, GetPathForPacketCreatesNewPath)
     ASSERT_TRUE(Path->InUse);
     ASSERT_EQ(Connection.Paths.Paths[0].Binding, Path->Binding);
     ASSERT_EQ(EmptyCid, Path->DestCid);
-    ASSERT_EQ(1280, Path->Mtu);
+    ASSERT_EQ(1228, Path->Mtu);
+    ASSERT_EQ(1200, QuicPathGetDatagramPayloadSize(Path));
     ASSERT_EQ(333000U, Path->SmoothedRtt);
     ASSERT_EQ(166500U, Path->RttVariance);
     ASSERT_EQ(UINT32_MAX, Path->MinRtt);
@@ -254,6 +256,13 @@ TEST_F(PathTest, GetPathForPacketCreatesNewPath)
     ASSERT_TRUE(QuicAddrCompare(&PacketRoute.RemoteAddress, &Path->Route.RemoteAddress));
     ASSERT_EQ(1U, Connection.Paths.Paths[2].ID);
     ASSERT_TRUE(Connection.Paths.Paths[2].GotValidPacket);
+
+    ASSERT_TRUE(QuicAddrFromString("2001:db8::1", 1000, &PacketRoute.LocalAddress));
+    ASSERT_TRUE(QuicAddrFromString("2001:db8::2", 2000, &PacketRoute.RemoteAddress));
+    Path = QuicConnGetPathForPacket(&Connection, &Packet);
+    ASSERT_NE(nullptr, Path);
+    ASSERT_EQ(1248, Path->Mtu);
+    ASSERT_EQ(1200, QuicPathGetDatagramPayloadSize(Path));
 }
 
 TEST_F(PathTest, GetPathForPacketReplacesReboundPathAtCapacity)

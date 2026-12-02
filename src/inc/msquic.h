@@ -460,6 +460,8 @@ typedef struct QUIC_BUFFER {
 
 //
 // All the available information describing a new incoming connection.
+// With ECH these are routing hints from ClientHelloOuter. CONNECTED reports the
+// selected ALPN and QUIC_PARAM_TLS_ECH_INNER_SERVER_NAME reports the accepted name.
 //
 typedef struct QUIC_NEW_CONNECTION_INFO {
     uint32_t QuicVersion;
@@ -471,9 +473,9 @@ typedef struct QUIC_NEW_CONNECTION_INFO {
     uint8_t NegotiatedAlpnLength;
     _Field_size_bytes_(CryptoBufferLength)
     const uint8_t* CryptoBuffer;
-    _Field_size_bytes_(ClientAlpnListLength)
+    _Field_size_bytes_opt_(ClientAlpnListLength)
     const uint8_t* ClientAlpnList;
-    _Field_size_bytes_(NegotiatedAlpnLength)
+    _Field_size_bytes_opt_(NegotiatedAlpnLength)
     const uint8_t* NegotiatedAlpn;
     _Field_size_bytes_opt_(ServerNameLength)
     const char* ServerName;
@@ -1004,6 +1006,7 @@ void
 #define QUIC_PARAM_GLOBAL_EXECUTION_CONFIG              0x01000009  // QUIC_GLOBAL_EXECUTION_CONFIG
 #endif
 #define QUIC_PARAM_GLOBAL_TLS_PROVIDER                  0x0100000A  // QUIC_TLS_PROVIDER
+#define QUIC_PARAM_GLOBAL_TLS_ECH_CAPABLE               0x0100F001  // BOOLEAN, get-only
 #define QUIC_PARAM_GLOBAL_STATELESS_RESET_KEY           0x0100000B  // uint8_t[] - Array size is QUIC_STATELESS_RESET_KEY_LENGTH
 #define QUIC_PARAM_GLOBAL_STATISTICS_V2_SIZES           0x0100000C  // uint32_t[] - Array of sizes for each QUIC_STATISTICS_V2 version. Get-only. Pass a buffer of uint32_t, output count is variable. See documentation for details.
 #define QUIC_PARAM_GLOBAL_STATELESS_RETRY_CONFIG        0x0100000D  // QUIC_STATELESS_RETRY_CONFIG
@@ -1020,6 +1023,8 @@ void
 //
 #define QUIC_PARAM_CONFIGURATION_SETTINGS               0x03000000  // QUIC_SETTINGS
 #define QUIC_PARAM_CONFIGURATION_TICKET_KEYS            0x03000001  // QUIC_TICKET_KEY_CONFIG[]
+#define QUIC_PARAM_CONFIGURATION_ECH_CONFIG_LIST        0x0300F001  // Client: RFC 9849 ECHConfigList bytes, set-only after loading credentials
+#define QUIC_PARAM_CONFIGURATION_ECH_KEYS               0x0300F002  // Server: PEM private key and ECHCONFIG, set-only after loading credentials
 #ifdef QUIC_API_ENABLE_PREVIEW_FEATURES
 #define QUIC_PARAM_CONFIGURATION_VERSION_SETTINGS       0x03000002  // QUIC_VERSION_SETTINGS
 #endif
@@ -1036,6 +1041,7 @@ typedef struct QUIC_SCHANNEL_CREDENTIAL_ATTRIBUTE_W {
 //
 #define QUIC_PARAM_LISTENER_LOCAL_ADDRESS               0x04000000  // QUIC_ADDR
 #define QUIC_PARAM_LISTENER_STATS                       0x04000001  // QUIC_LISTENER_STATISTICS
+#define QUIC_PARAM_LISTENER_ECH_ENABLED                 0x0400F001  // BOOLEAN, set before ListenerStart
 #ifdef QUIC_API_ENABLE_PREVIEW_FEATURES
 #define QUIC_PARAM_LISTENER_CIBIR_ID                    0x04000002  // uint8_t[] {offset, id[]}
 #define QUIC_PARAM_LISTENER_PARTITION_INDEX             0x04000005  // uint16_t
@@ -1085,6 +1091,7 @@ typedef struct QUIC_SCHANNEL_CREDENTIAL_ATTRIBUTE_W {
 //
 #define QUIC_PARAM_TLS_HANDSHAKE_INFO                   0x06000000  // QUIC_HANDSHAKE_INFO
 #define QUIC_PARAM_TLS_NEGOTIATED_ALPN                  0x06000001  // uint8_t[] (max 255 bytes)
+#define QUIC_PARAM_TLS_ECH_INNER_SERVER_NAME            0x0600F001  // Accepted inner DNS name, no terminating NUL. Read during CONNECTED.
 
 #ifdef WIN32 // Schannel specific TLS parameters
 typedef struct QUIC_SCHANNEL_CONTEXT_ATTRIBUTE_W {

@@ -289,7 +289,7 @@ Server only. Controls resumption tickets and/or 0-RTT server support. `QUIC_SERV
 
 `MinimumMtu`
 
-The minimum MTU supported by a connection. This will be used as the starting MTU.
+The starting IP MTU for each path, including the IP and UDP headers. Set this to 1228 to start with a 1200-byte UDP payload on either address family. MsQuic enforces a floor of 1228 on IPv4 and 1248 on IPv6, including after migration.
 
 **Default value:** 1248
 

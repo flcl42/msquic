@@ -579,6 +579,16 @@ QuicConfigurationParamSet(
 
         return QUIC_STATUS_SUCCESS;
 
+    case QUIC_PARAM_CONFIGURATION_ECH_CONFIG_LIST:
+    case QUIC_PARAM_CONFIGURATION_ECH_KEYS:
+        if (Buffer == NULL || BufferLength == 0) {
+            return QUIC_STATUS_INVALID_PARAMETER;
+        }
+        if (Configuration->SecurityConfig == NULL) {
+            return QUIC_STATUS_INVALID_STATE;
+        }
+        return CxPlatSecConfigParamSet(Configuration->SecurityConfig, Param, BufferLength, Buffer);
+
 #ifdef WIN32
     case QUIC_PARAM_CONFIGURATION_SCHANNEL_CREDENTIAL_ATTRIBUTE_W:
 

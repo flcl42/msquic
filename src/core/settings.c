@@ -631,8 +631,8 @@ QuicSettingApply(
             Destination->IsSet.MaximumMtu ? Destination->MaximumMtu : CXPLAT_MAX_MTU;
         if (Source->IsSet.MinimumMtu && (!Destination->IsSet.MinimumMtu || OverWrite)) {
             MinimumMtu = Source->MinimumMtu;
-            if (MinimumMtu < QUIC_DPLPMTUD_MIN_MTU) {
-                MinimumMtu = QUIC_DPLPMTUD_MIN_MTU;
+            if (MinimumMtu < QUIC_DPLPMTUD_MIN_IPV4_MTU) {
+                MinimumMtu = QUIC_DPLPMTUD_MIN_IPV4_MTU;
             } else if (MinimumMtu > CXPLAT_MAX_MTU) {
                 MinimumMtu = CXPLAT_MAX_MTU;
             }
@@ -1275,8 +1275,8 @@ VersionSettingsFail:
     }
     if (MinimumMtu > CXPLAT_MAX_MTU) {
         MinimumMtu = CXPLAT_MAX_MTU;
-    } else if (MinimumMtu < QUIC_DPLPMTUD_MIN_MTU) {
-        MinimumMtu = QUIC_DPLPMTUD_MIN_MTU;
+    } else if (MinimumMtu < QUIC_DPLPMTUD_MIN_IPV4_MTU) {
+        MinimumMtu = QUIC_DPLPMTUD_MIN_IPV4_MTU;
     }
     if (MinimumMtu <= MaximumMtu) {
         Settings->MaximumMtu = MaximumMtu;

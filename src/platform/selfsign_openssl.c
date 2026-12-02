@@ -108,7 +108,7 @@ GenerateX509Cert(
     EVP_PKEY_CTX *EcKeyCtx = NULL;
     X509 *Cert = NULL;
     X509_NAME *Name = NULL;
-    X509_NAME *IssuerName = NULL;
+    const X509_NAME *IssuerName = NULL;
 
     // Generate private key (RSA)
     PKey = EVP_PKEY_new();
@@ -179,7 +179,11 @@ GenerateX509Cert(
 
     X509_set_pubkey(Cert, PKey);
 
-    Name = X509_get_subject_name(Cert);
+    Name = X509_NAME_new();
+    if (Name == NULL) {
+        Status = QUIC_STATUS_OUT_OF_MEMORY;
+        goto Exit;
+    }
 
     Ret =
         X509_NAME_add_entry_by_txt(
@@ -231,6 +235,11 @@ GenerateX509Cert(
             LibraryError,
             "[ lib] ERROR, %s.",
             "X509_NAME_add_entry_by_txt failed");
+        Status = QUIC_STATUS_TLS_ERROR;
+        goto Exit;
+    }
+
+    if (X509_set_subject_name(Cert, Name) != 1) {
         Status = QUIC_STATUS_TLS_ERROR;
         goto Exit;
     }
@@ -311,6 +320,7 @@ GenerateX509Cert(
     return Status;
 
 Exit:
+    X509_NAME_free(Name);
     if (PKey != NULL) {
         EVP_PKEY_free(PKey);
         PKey= NULL;

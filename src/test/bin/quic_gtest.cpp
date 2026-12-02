@@ -498,6 +498,15 @@ TEST(ParameterValidation, ValidateConnection) {
 }
 
 #ifdef QUIC_API_ENABLE_PREVIEW_FEATURES
+TEST(Handshake, EncryptedClientHello) {
+    if (TestingKernelMode) GTEST_SKIP() << "The OpenSSL ECH provider runs in user mode.";
+    BOOLEAN Capable = FALSE;
+    uint32_t Size = sizeof(Capable);
+    ASSERT_EQ(QUIC_STATUS_SUCCESS, MsQuic->GetParam(nullptr, QUIC_PARAM_GLOBAL_TLS_ECH_CAPABLE, &Size, &Capable));
+    if (!Capable) GTEST_SKIP() << "The selected TLS provider does not implement ECH.";
+    QuicTestConnectionEncryptedClientHello();
+}
+
 TEST(Handshake, ConnectionExportKeyingMaterial) {
     TestLogger Logger("QuicTestConnectionExportKeyingMaterial");
     if (TestingKernelMode) {
