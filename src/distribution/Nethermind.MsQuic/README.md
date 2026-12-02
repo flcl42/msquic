@@ -9,7 +9,7 @@ Place the `.nupkg` in a local NuGet source and add a package reference to the ex
 project. Use the version in the package filename.
 
 ```xml
-<PackageReference Include="Nethermind.MsQuic" Version="2.7.0.1" />
+<PackageReference Include="Nethermind.MsQuic" Version="2.7.0.2" />
 ```
 
 The package and native libraries share a `major.minor.patch.revision` version.

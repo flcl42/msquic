@@ -15,7 +15,7 @@
 #define VER_PATCH 0
 #endif
 
-#define VER_FORK_REVISION 1
+#define VER_FORK_REVISION 2
 
 #if defined(VER_BUILD_ID) && VER_BUILD_ID != 0
 #define VER_REVISION VER_BUILD_ID

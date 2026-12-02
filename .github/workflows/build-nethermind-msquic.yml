@@ -46,6 +46,7 @@ jobs:
       run: |
         $submodules = @('submodules/openssl')
         if ($IsWindows) { $submodules += 'submodules/xdp-for-windows' }
+        if ($env:MSQUIC_RID -in 'win-x64', 'linux-x64', 'osx-x64') { $submodules += 'submodules/googletest' }
         git submodule update --init --depth 1 --jobs 2 -- @submodules
     - name: Install NASM
       if: matrix.platform == 'windows'
@@ -68,6 +69,23 @@ jobs:
         if ($env:MSQUIC_RID -eq 'iossimulator-arm64') { $options.IosSimulator = $true }
         ./scripts/build.ps1 -Config Release -Platform $env:MSQUIC_PLATFORM -Arch $env:MSQUIC_ARCH -Tls openssl `
             -DisableLogs -DisableTools -DisableTest -DisablePerf @options
+    - name: Verify the ECH handshake and TLS exporter
+      if: matrix.rid == 'win-x64' || matrix.rid == 'linux-x64' || matrix.rid == 'osx-x64'
+      shell: pwsh
+      run: |
+        $PSNativeCommandUseErrorActionPreference = $true
+        $buildDir = Join-Path 'build' $env:MSQUIC_PLATFORM "$($env:MSQUIC_ARCH)_openssl"
+        cmake -S . -B $buildDir -DQUIC_BUILD_TEST=ON
+        cmake --build $buildDir --config Release --target msquictest --parallel 4
+        $config = ./scripts/get-buildconfig.ps1 -Config Release -Platform $env:MSQUIC_PLATFORM -Arch $env:MSQUIC_ARCH -Tls openssl
+        $test = Join-Path $config.ArtifactsDir ($IsWindows ? 'msquictest.exe' : 'msquictest')
+        $report = Join-Path $env:RUNNER_TEMP 'ech-results.xml'
+        & $test '--gtest_filter=Handshake.EncryptedClientHello:Handshake.ConnectionExportKeyingMaterial:ParameterValidation.ValidateConnectionExportKeyingMaterial' "--gtest_output=xml:$report"
+        if ($LASTEXITCODE) { exit $LASTEXITCODE }
+        $results = [xml](Get-Content -Raw -LiteralPath $report)
+        if ($results.SelectNodes("//testcase[@result='completed' and not(failure) and not(skipped)]").Count -ne 3) {
+            throw 'The packaged OpenSSL provider must pass all three ECH and exporter tests.'
+        }
     - name: Build MsQuic in the target Linux userland
       if: matrix.image
       env:
