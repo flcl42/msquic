@@ -262,15 +262,23 @@ GenerateX509Cert(
         goto Exit;
     }
 
-    if (GenCaCert == TRUE) {
-        // Set basicConstraints: critical,CA:TRUE
+    {
         X509_EXTENSION *ex;
         X509V3_CTX ctx;
         X509V3_set_ctx_nodb(&ctx);
         X509V3_set_ctx(&ctx, Cert, Cert, NULL, NULL, 0);
 
-        ex = X509V3_EXT_conf_nid(NULL, &ctx, NID_basic_constraints,
-                                 "critical,CA:TRUE");
+        if (GenCaCert) {
+            ex = X509V3_EXT_conf_nid(NULL, &ctx, NID_basic_constraints, "critical,CA:TRUE");
+        } else {
+            char SubjectAltName[sizeof("DNS:") + 253];
+            int Length = snprintf(SubjectAltName, sizeof(SubjectAltName), "DNS:%s", SNI);
+            if (Length < 0 || (size_t)Length >= sizeof(SubjectAltName)) {
+                Status = QUIC_STATUS_INVALID_PARAMETER;
+                goto Exit;
+            }
+            ex = X509V3_EXT_conf_nid(NULL, &ctx, NID_subject_alt_name, SubjectAltName);
+        }
         if (ex == NULL) {
             QuicTraceEvent(
                 LibraryError,
@@ -312,6 +320,7 @@ GenerateX509Cert(
     *OutCert = Cert;
     *PrivKey = PKey;
 
+    X509_NAME_free(Name);
     if (EcKeyCtx != NULL) {
         EVP_PKEY_CTX_free(EcKeyCtx);
         EcKeyCtx = NULL;
