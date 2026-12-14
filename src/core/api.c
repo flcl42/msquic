@@ -1672,6 +1672,25 @@ Error:
     return Status;
 }
 
+//
+// Nethermind.MsQuic 2.7.0.2 shipped ECH before the preview IDs were assigned.
+// Translate those IDs at the API boundary so both use the same validation.
+//
+static uint32_t
+QuicNormalizeEchParam(
+    _In_ uint32_t Param
+    )
+{
+    switch (Param) {
+    case 0x0100F001: return QUIC_PARAM_GLOBAL_TLS_ECH_CAPABLE;
+    case 0x0300F001: return QUIC_PARAM_CONFIGURATION_ECH_CONFIG_LIST;
+    case 0x0300F002: return QUIC_PARAM_CONFIGURATION_ECH_KEYS;
+    case 0x0400F001: return QUIC_PARAM_LISTENER_ECH_ENABLED;
+    case 0x0600F001: return QUIC_PARAM_TLS_ECH_INNER_SERVER_NAME;
+    default: return Param;
+    }
+}
+
 _IRQL_requires_max_(PASSIVE_LEVEL)
 QUIC_STATUS
 QUIC_API
@@ -1688,7 +1707,7 @@ MsQuicSetParam(
     CXPLAT_PASSIVE_CODE();
 
     const BOOLEAN IsPriority = !!(Param & QUIC_PARAM_HIGH_PRIORITY);
-    Param &= ~QUIC_PARAM_HIGH_PRIORITY;
+    Param = QuicNormalizeEchParam(Param & ~QUIC_PARAM_HIGH_PRIORITY);
 
     if ((Handle == NULL) ^ QUIC_PARAM_IS_GLOBAL(Param)) {
         //
@@ -1813,7 +1832,7 @@ MsQuicGetParam(
     CXPLAT_PASSIVE_CODE();
 
     const BOOLEAN IsPriority = !!(Param & QUIC_PARAM_HIGH_PRIORITY);
-    Param &= ~QUIC_PARAM_HIGH_PRIORITY;
+    Param = QuicNormalizeEchParam(Param & ~QUIC_PARAM_HIGH_PRIORITY);
 
     if ((Handle == NULL) ^ QUIC_PARAM_IS_GLOBAL(Param) ||
         BufferLength == NULL) {

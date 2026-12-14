@@ -465,6 +465,12 @@ void QuicTestEncryptedClientHelloRejectionCertificate(const QUIC_CREDENTIAL_CONF
 
 static void TestEchResumption()
 {
+    // Exercise the parameter IDs embedded in clients built against 2.7.0.2.
+    BOOLEAN Capable = FALSE;
+    uint32_t Size = sizeof(Capable);
+    TEST_QUIC_SUCCEEDED(MsQuic->GetParam(nullptr, 0x0100F001, &Size, &Capable));
+    TEST_TRUE(Capable);
+
     MsQuicRegistration Registration(true);
     MsQuicAlpn Alpn("private");
     MsQuicSettings Settings;
@@ -476,11 +482,11 @@ static void TestEchResumption()
     MsQuicConfiguration Client(Registration, Alpn, ClientCred);
     TEST_TRUE(Server.IsValid());
     TEST_TRUE(Client.IsValid());
-    TEST_QUIC_SUCCEEDED(MsQuic->SetParam(Server, QUIC_PARAM_CONFIGURATION_ECH_KEYS, sizeof(TestEchKeys) - 1, TestEchKeys));
-    TEST_QUIC_SUCCEEDED(MsQuic->SetParam(Client, QUIC_PARAM_CONFIGURATION_ECH_CONFIG_LIST, sizeof(TestEchConfigList), TestEchConfigList));
+    TEST_QUIC_SUCCEEDED(MsQuic->SetParam(Server, 0x0300F002, sizeof(TestEchKeys) - 1, TestEchKeys));
+    TEST_QUIC_SUCCEEDED(MsQuic->SetParam(Client, 0x0300F001, sizeof(TestEchConfigList), TestEchConfigList));
     MsQuicAutoAcceptListener Listener(Registration, Server, MsQuicConnection::SendResumptionCallback);
     BOOLEAN Enabled = TRUE;
-    TEST_QUIC_SUCCEEDED(Listener.SetParam(QUIC_PARAM_LISTENER_ECH_ENABLED, sizeof(Enabled), &Enabled));
+    TEST_QUIC_SUCCEEDED(Listener.SetParam(0x0400F001, sizeof(Enabled), &Enabled));
     QuicAddr Address(QUIC_ADDRESS_FAMILY_INET);
     QuicAddrSetToLoopback(&Address.SockAddr);
     TEST_QUIC_SUCCEEDED(Listener.Start(Alpn, Address));
@@ -490,6 +496,11 @@ static void TestEchResumption()
     TEST_QUIC_SUCCEEDED(First.SetRemoteAddr(Address));
     TEST_QUIC_SUCCEEDED(First.Start(Client, Address.GetFamily(), "localhost", Address.GetPort()));
     TEST_TRUE(First.ResumptionTicketReceivedEvent.WaitTimeout(TestWaitTimeout));
+    char InnerName[32];
+    Size = sizeof(InnerName);
+    TEST_QUIC_SUCCEEDED(First.GetParam(0x0600F001, &Size, InnerName));
+    TEST_EQUAL(sizeof("localhost") - 1, Size);
+    TEST_EQUAL(0, memcmp("localhost", InnerName, Size));
 
     // The cover name is unchanged. A different inner name must trigger a full
     // handshake, even though the application accepts the new certificate.

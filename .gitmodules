@@ -15,4 +15,4 @@
 [submodule "submodules/openssl"]
 	path = submodules/openssl
 	url = https://github.com/openssl/openssl
-	branch = openssl-3.5
+	branch = openssl-4.1
