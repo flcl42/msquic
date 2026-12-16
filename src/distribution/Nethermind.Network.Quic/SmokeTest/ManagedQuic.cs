@@ -148,16 +148,23 @@ internal static class ManagedQuic
             {
                 throw new InvalidOperationException("QUIC stream transfer failed.");
             }
-            sender.SetReliableOffset(message.Length);
+            byte[] prefix = "prefix"u8.ToArray();
+            await sender.WriteAsync(prefix, token);
+            sender.SetReliableOffset(message.Length + prefix.Length);
             sender.Abort(QuicAbortDirection.Write, 42);
-            try
+
+            // Wait for the reset to reach the receiver before consuming the buffered prefix.
+            await ExpectResetAsync(receiver.ReadsClosed.WaitAsync(token));
+            _ = await receiver.ReadAsync(Memory<byte>.Empty, token);
+            await receiver.ReadExactlyAsync(received.AsMemory(0, 1), token);
+            await receiver.ReadExactlyAsync(received.AsMemory(1, prefix.Length - 1), token);
+            if (!received.AsSpan(0, prefix.Length).SequenceEqual(prefix))
             {
-                await receiver.ReadExactlyAsync(received, token);
-                throw new InvalidOperationException("Expected a stream reset.");
+                throw new InvalidOperationException("Missing reliable stream prefix.");
             }
-            catch (QuicException e) when (e.QuicError == QuicError.StreamAborted && e.ApplicationErrorCode == 42)
-            {
-            }
+            await ExpectResetAsync(receiver.ReadAsync(received, token).AsTask());
+            await ExpectResetAsync(receiver.ReadAsync(Memory<byte>.Empty, token).AsTask());
+
             if (issueTicket)
             {
                 server.SendResumptionTicket(ticketState);
@@ -189,6 +196,18 @@ internal static class ManagedQuic
         if (validations != 2)
         {
             throw new InvalidOperationException($"Expected two ticket validations within the original policy, got {validations}.");
+        }
+    }
+
+    private static async Task ExpectResetAsync(Task operation)
+    {
+        try
+        {
+            await operation;
+            throw new InvalidOperationException("Expected a stream reset.");
+        }
+        catch (QuicException e) when (e.QuicError == QuicError.StreamAborted && e.ApplicationErrorCode == 42)
+        {
         }
     }
 }

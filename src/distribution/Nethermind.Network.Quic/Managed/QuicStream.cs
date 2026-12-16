@@ -143,6 +143,7 @@ public sealed partial class QuicStream
     /// or when <see cref="Abort"/> for <see cref="QuicAbortDirection.Read"/> is called,
     /// or when the peer called <see cref="Abort"/> for <see cref="QuicAbortDirection.Write"/>.
     /// </summary>
+    /// <remarks>A peer reset can fault this task while received bytes are still available to read.</remarks>
     public Task ReadsClosed => _receiveTcs.GetFinalTask(this);
 
     /// <summary>
@@ -314,13 +315,23 @@ public sealed partial class QuicStream
             }
 
             // Unblock the next await to end immediately, i.e. there were/are any data in the buffer.
-            if (totalCopied > 0 || !empty)
+            bool dataAvailable = totalCopied > 0 || !empty;
+            if (dataAvailable)
             {
                 _receiveTcs.TrySetResult();
             }
 
             // This will either wait for RECEIVE event (no data in buffer) or complete immediately and reset the task.
-            await valueTask.ConfigureAwait(false);
+            try
+            {
+                await valueTask.ConfigureAwait(false);
+            }
+            catch (QuicException ex) when (dataAvailable && ex.QuicError == QuicError.StreamAborted)
+            {
+                // RESET_STREAM_AT can arrive after RECEIVE but before the application reads
+                // the reliable prefix. The final error remains available for the next read.
+                return totalCopied;
+            }
 
             // This is the last read, finish even despite not copying anything.
             if (complete)

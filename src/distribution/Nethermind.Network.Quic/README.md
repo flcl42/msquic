@@ -115,7 +115,9 @@ for both endpoints. Its public test keys and certificate pins are for testing on
   1228 bytes on IPv4 or 1248 on IPv6 with standard headers. Set
   `EnableReliableReset` on both sides, check `IsReliableResetNegotiated`, then
   call `QuicStream.SetReliableOffset` before aborting the write side to require
-  delivery of a prefix.
+  delivery of a prefix. A receiver can drain buffered bytes with `ReadAsync`
+  even if `ReadsClosed` already reports the peer's reset. The next read after
+  those bytes throws `QuicException` with the peer's application error code.
 
 ## Source and licenses
 
