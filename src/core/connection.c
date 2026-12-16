@@ -186,6 +186,7 @@ QuicConnAlloc(
         Connection->Stats.QuicVersion = Packet->Invariant->LONG_HDR.Version;
         QuicConnOnQuicVersionSet(Connection);
         QuicCopyRouteInfo(&Path->Route, Packet->Route);
+        QuicPathSetInitialMtu(Path, Connection->Settings.MinimumMtu);
         Connection->State.LocalAddressSet = TRUE;
         Connection->State.RemoteAddressSet = TRUE;
 
@@ -1869,6 +1870,7 @@ QuicConnStart(
         }
 
         Connection->State.RemoteAddressSet = TRUE;
+        QuicPathSetInitialMtu(Path, Connection->Settings.MinimumMtu);
     }
 
     if (QuicAddrIsWildCard(&Path->Route.RemoteAddress)) {
@@ -7797,7 +7799,7 @@ QuicConnApplyNewSettings(
         QUIC_PATH* ActivePath = QuicPathGetActive(&Connection->Paths);
         ActivePath->SmoothedRtt = MS_TO_US(Connection->Settings.InitialRttMs);
         ActivePath->RttVariance = ActivePath->SmoothedRtt / 2;
-        ActivePath->Mtu = Connection->Settings.MinimumMtu;
+        QuicPathSetInitialMtu(ActivePath, Connection->Settings.MinimumMtu);
 
         if (Connection->Settings.ServerResumptionLevel > QUIC_SERVER_NO_RESUME &&
             Connection->HandshakeTP == NULL) {
