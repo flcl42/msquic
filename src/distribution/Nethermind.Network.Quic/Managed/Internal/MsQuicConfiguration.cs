@@ -163,6 +163,11 @@ internal static partial class MsQuicConfiguration
             settings.IsSet.MaximumMtu = 1;
             settings.MaximumMtu = max;
         }
+        if (options.EnableDatagramReceive)
+        {
+            settings.IsSet.DatagramReceiveEnabled = 1;
+            settings.DatagramReceiveEnabled = 1;
+        }
         if (options.EnableReliableReset)
         {
             settings.IsSet.ReliableResetEnabled = 1;

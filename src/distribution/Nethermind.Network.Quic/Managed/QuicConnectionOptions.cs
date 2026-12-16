@@ -89,6 +89,9 @@ public abstract class QuicConnectionOptions
     /// <summary>Offer RESET_STREAM_AT so a stream can be reset after delivering a reliable prefix.</summary>
     public bool EnableReliableReset { get; set; }
 
+    /// <summary>Advertise QUIC DATAGRAM support during the handshake. Incoming datagrams are discarded.</summary>
+    public bool EnableDatagramReceive { get; set; }
+
     /// <summary>PEM chain and private key paths for direct OpenSSL loading instead of a managed certificate.</summary>
     public QuicPemCertificate? PemCertificate { get; init; }
 

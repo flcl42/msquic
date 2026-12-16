@@ -143,8 +143,9 @@ public sealed partial class QuicConnection : IAsyncDisposable
 
     private readonly CancellationTokenSource _shutdownTokenSource = new CancellationTokenSource();
 
-    // Token that fires when the connection is closed.
-    internal CancellationToken ConnectionShutdownToken => _shutdownTokenSource.Token;
+    /// <summary>Cancelled on connection shutdown, including failed handshakes.</summary>
+    /// <remarks>Callbacks run on the transport thread and must return promptly.</remarks>
+    public CancellationToken ConnectionShutdownToken => _shutdownTokenSource.Token;
 
     private readonly Channel<QuicStream> _acceptQueue = Channel.CreateUnbounded<QuicStream>(new UnboundedChannelOptions()
     {
@@ -714,7 +715,18 @@ public sealed partial class QuicConnection : IAsyncDisposable
         }
         _acceptQueue.Writer.TryComplete(exception);
         _connectedTcs.TrySetException(exception);
-        _shutdownTokenSource.Cancel();
+        try
+        {
+            _shutdownTokenSource.Cancel();
+        }
+        catch (AggregateException ex)
+        {
+            // A user callback must not strand CloseAsync or DisposeAsync.
+            if (NetEventSource.Log.IsEnabled())
+            {
+                NetEventSource.Error(this, $"{this} Connection shutdown callback failed: {ex}");
+            }
+        }
         _shutdownTcs.TrySetResult(final: true);
         return QUIC_STATUS_SUCCESS;
     }
