@@ -1,0 +1,38 @@
+<Project InitialTargets="_NethermindNetworkQuicSelectWindowsLibrary">
+  <!--
+    Runs as a target to see properties set by later imports. Microsoft.NET.Test.Sdk
+    turns a test project into an executable after package targets are imported.
+  -->
+  <Target Name="_NethermindNetworkQuicSelectWindowsLibrary" Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp' and ('$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe')">
+    <PropertyGroup>
+      <_NethermindNetworkQuicRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_NethermindNetworkQuicRid>
+      <_NethermindNetworkQuicRid Condition="'$(RuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_NethermindNetworkQuicRid>
+      <_NethermindNetworkQuicRid Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows')) and
+        ('$(PlatformTarget)' == 'x86' or '$(PlatformTarget)' == 'x64' or '$(PlatformTarget)' == 'arm64')">win-$(PlatformTarget.ToLowerInvariant())</_NethermindNetworkQuicRid>
+      <_NethermindNetworkQuicWindowsLibrary Condition="$(_NethermindNetworkQuicRid.StartsWith('win-'))">$(MSBuildThisFileDirectory)windows/$(_NethermindNetworkQuicRid)/msquic.dll</_NethermindNetworkQuicWindowsLibrary>
+    </PropertyGroup>
+
+    <ItemGroup Condition="'$(_NethermindNetworkQuicWindowsLibrary)' != ''">
+      <RuntimeHostConfigurationOption Include="System.Net.Quic.AppLocalMsQuic" Value="true" />
+      <!-- The runtime loads an absolute path beside the app, including for single-file and Native AOT. -->
+      <None Include="$(_NethermindNetworkQuicWindowsLibrary)" Link="msquic.dll" TargetPath="msquic.dll"
+            CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" ExcludeFromSingleFile="true" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="_NethermindNetworkQuicValidateWindows" BeforeTargets="PrepareForBuild" Condition="'$(_NethermindNetworkQuicWindowsLibrary)' != ''">
+    <Error Condition="$([MSBuild]::VersionLessThan('$(TargetFrameworkVersion)', '10.0'))"
+           Text="Nethermind.Network.Quic requires .NET 10 or newer for app-local MsQuic on Windows." />
+    <Error Condition="!Exists('$(_NethermindNetworkQuicWindowsLibrary)')"
+           Text="Nethermind.Network.Quic has no Windows library for '$(_NethermindNetworkQuicRid)'. Use win-x86, win-x64, or win-arm64." />
+  </Target>
+
+  <Target Name="_NethermindNetworkQuicRemoveRuntimePackLibrary" AfterTargets="ResolveRuntimePackAssets" Condition="'$(_NethermindNetworkQuicWindowsLibrary)' != ''">
+    <ItemGroup>
+      <_NethermindNetworkQuicRuntimePackLibrary Include="@(RuntimePackAsset)"
+                                    Condition="'%(RuntimePackAsset.DestinationSubPath)' == 'msquic.dll'" />
+      <RuntimePackAsset Remove="@(_NethermindNetworkQuicRuntimePackLibrary)" />
+      <ReferenceCopyLocalPaths Remove="@(_NethermindNetworkQuicRuntimePackLibrary)" />
+    </ItemGroup>
+  </Target>
+</Project>
