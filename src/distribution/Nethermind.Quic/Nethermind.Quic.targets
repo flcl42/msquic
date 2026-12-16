@@ -1,0 +1,32 @@
+<Project>
+  <PropertyGroup Condition="'$(TargetFrameworkIdentifier)' == '.NETCoreApp' and ('$(OutputType)' == 'Exe' or '$(OutputType)' == 'WinExe')">
+    <_NethermindQuicRid Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier)</_NethermindQuicRid>
+    <_NethermindQuicRid Condition="'$(RuntimeIdentifier)' == ''">$(NETCoreSdkPortableRuntimeIdentifier)</_NethermindQuicRid>
+    <_NethermindQuicRid Condition="'$(RuntimeIdentifier)' == '' and $([MSBuild]::IsOSPlatform('Windows')) and
+      ('$(PlatformTarget)' == 'x86' or '$(PlatformTarget)' == 'x64' or '$(PlatformTarget)' == 'arm64')">win-$(PlatformTarget.ToLowerInvariant())</_NethermindQuicRid>
+    <_NethermindQuicWindowsLibrary Condition="$(_NethermindQuicRid.StartsWith('win-'))">$(MSBuildThisFileDirectory)windows/$(_NethermindQuicRid)/msquic.dll</_NethermindQuicWindowsLibrary>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(_NethermindQuicWindowsLibrary)' != ''">
+    <RuntimeHostConfigurationOption Include="System.Net.Quic.AppLocalMsQuic" Value="true" />
+    <!-- The runtime loads an absolute path beside the app, including for single-file and Native AOT. -->
+    <None Include="$(_NethermindQuicWindowsLibrary)" Link="msquic.dll" TargetPath="msquic.dll"
+          CopyToOutputDirectory="Always" CopyToPublishDirectory="Always" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+
+  <Target Name="_NethermindQuicValidateWindows" BeforeTargets="PrepareForBuild" Condition="'$(_NethermindQuicWindowsLibrary)' != ''">
+    <Error Condition="$([MSBuild]::VersionLessThan('$(TargetFrameworkVersion)', '10.0'))"
+           Text="Nethermind.Quic requires .NET 10 or newer for app-local MsQuic on Windows." />
+    <Error Condition="!Exists('$(_NethermindQuicWindowsLibrary)')"
+           Text="Nethermind.Quic has no Windows library for '$(_NethermindQuicRid)'. Use win-x86, win-x64, or win-arm64." />
+  </Target>
+
+  <Target Name="_NethermindQuicRemoveRuntimePackLibrary" AfterTargets="ResolveRuntimePackAssets" Condition="'$(_NethermindQuicWindowsLibrary)' != ''">
+    <ItemGroup>
+      <_NethermindQuicRuntimePackLibrary Include="@(RuntimePackAsset)"
+                                    Condition="'%(RuntimePackAsset.DestinationSubPath)' == 'msquic.dll'" />
+      <RuntimePackAsset Remove="@(_NethermindQuicRuntimePackLibrary)" />
+      <ReferenceCopyLocalPaths Remove="@(_NethermindQuicRuntimePackLibrary)" />
+    </ItemGroup>
+  </Target>
+</Project>

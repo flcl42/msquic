@@ -1,0 +1,191 @@
+// Licensed under the MIT License.
+
+using System.Net;
+using System.Net.Security;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using Nethermind.Quic;
+
+internal static class ManagedQuic
+{
+    internal static async Task TestAsync()
+    {
+        if (!QuicListener.IsSupported || !QuicConnection.IsSupported)
+        {
+            throw new PlatformNotSupportedException("The packaged QUIC wrapper could not load its native library.");
+        }
+
+        await TestEndpointAsync(IPAddress.Loopback, ech: false);
+        await TestEndpointAsync(System.Net.Sockets.Socket.OSSupportsIPv6 ? IPAddress.IPv6Loopback : IPAddress.Loopback, ech: true);
+        Console.WriteLine("Managed QUIC, hybrid mTLS, ECH, exporter, stream and resumption checks passed.");
+    }
+
+    private static async Task TestEndpointAsync(IPAddress address, bool ech)
+    {
+        // Public RFC 7748 test vector and cover.test ECH configuration from HandshakeTest.cpp.
+        const string echConfig = "AD3+DQA5MwAgACCFIPAJiTCnVHSLfdy0PvdaDb86DSY4GvTrpKmOqptOagAEAAEAAUAKY292ZXIudGVzdAAA";
+        const string echKeys = $"""
+            -----BEGIN PRIVATE KEY-----
+            MC4CAQAwBQYDK2VuBCIEIHcHbQpzGKV9PBbBclGyZkXfTC+H68CZKrF3+6UduSwq
+            -----END PRIVATE KEY-----
+            -----BEGIN ECHCONFIG-----
+            {echConfig}
+            -----END ECHCONFIG-----
+
+            """;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        CancellationToken token = timeout.Token;
+        using RSA rsa = RSA.Create(2048);
+        var request = new CertificateRequest("CN=localhost", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddDnsName("localhost");
+        request.CertificateExtensions.Add(names.Build());
+        using X509Certificate2 certificate = request.CreateSelfSigned(DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddDays(1));
+        var protocol = new SslApplicationProtocol("nethermind-test");
+        var identity = new SslApplicationProtocol("test-metadata");
+        var ticket = new TaskCompletionSource<ReadOnlyMemory<byte>>(TaskCreationOptions.RunContinuationsAsynchronously);
+        // A maximum-length application state plus the client certificate grows
+        // the encrypted ClientHello past OpenSSL 4.1.1's default 1500-byte limit.
+        byte[] ticketState = RandomNumberGenerator.GetBytes(1000);
+        bool acceptTicket = true;
+        int validations = 0;
+        QuicServerConnectionOptions CreateServerOptions() => new()
+        {
+            DefaultStreamErrorCode = 1,
+            DefaultCloseErrorCode = 2,
+            EnableX25519MLKEM768 = true,
+            EnableReliableReset = true,
+            MinimumMtu = (ushort)(address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? 1228 : 1248),
+            MaximumMtu = 1248,
+            EchKeys = ech ? System.Text.Encoding.ASCII.GetBytes(echKeys) : default,
+            ClientSignatureAlgorithms = "rsa_pss_rsae_sha256",
+            ValidateResumption = (_, state) =>
+            {
+                Interlocked.Increment(ref validations);
+                return acceptTicket && state.Span.SequenceEqual(ticketState);
+            },
+            ServerAuthenticationOptions = new()
+            {
+                ApplicationProtocols = [protocol],
+                ServerCertificate = certificate,
+                ClientCertificateRequired = true,
+                RemoteCertificateValidationCallback = (_, peer, _, _) => certificate.Equals(peer),
+            },
+        };
+
+        QuicServerConnectionOptions serverOptions = CreateServerOptions();
+        await using QuicListener listener = await QuicListener.ListenAsync(new()
+        {
+            EnableEch = ech,
+            ListenEndPoint = new IPEndPoint(address, 0),
+            ApplicationProtocols = [protocol],
+            ConnectionOptionsCallback = (connection, hello, _) =>
+            {
+                if (hello.ServerName != (ech ? "cover.test" : "localhost") ||
+                    !connection.ClientHelloApplicationProtocols.Contains(ech ? SslApplicationProtocol.Http3 : identity) ||
+                    (ech && connection.ClientHelloApplicationProtocols.Contains(identity)))
+                {
+                    throw new InvalidOperationException("Missing ClientHello metadata.");
+                }
+                return ValueTask.FromResult(serverOptions);
+            },
+        }, token);
+
+        var clientOptions = new QuicClientConnectionOptions
+        {
+            DefaultStreamErrorCode = 1,
+            DefaultCloseErrorCode = 2,
+            RemoteEndPoint = listener.LocalEndPoint,
+            EnableX25519MLKEM768 = true,
+            EnableReliableReset = true,
+            MinimumMtu = (ushort)(address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? 1228 : 1248),
+            MaximumMtu = 1248,
+            CongestionControlAlgorithm = QuicCongestionControlAlgorithm.BbrV3,
+            ResumptionTicketReceived = value => ticket.TrySetResult(value),
+            ClientAuthenticationOptions = new()
+            {
+                TargetHost = "localhost",
+                ApplicationProtocols = [protocol, identity],
+                ClientCertificates = [certificate],
+                RemoteCertificateValidationCallback = (_, peer, _, errors) =>
+                    certificate.Equals(peer) && (errors & SslPolicyErrors.RemoteCertificateNameMismatch) == 0,
+            },
+        };
+
+        async Task ConnectAsync(bool resumed, bool issueTicket = false)
+        {
+            Task<QuicConnection> inbound = listener.AcceptConnectionAsync(token).AsTask();
+            Task<QuicConnection> outbound = QuicConnection.ConnectAsync(clientOptions, token).AsTask();
+            await Task.WhenAll(inbound, outbound);
+            await using QuicConnection server = await inbound;
+            await using QuicConnection client = await outbound;
+            if (!client.IsReliableResetNegotiated || !server.IsReliableResetNegotiated ||
+                server.EchInnerServerName != (ech ? "localhost" : null) ||
+                client.NegotiatedApplicationProtocol != protocol || server.NegotiatedApplicationProtocol != protocol ||
+                server.IsResumed != resumed || client.IsResumed != resumed ||
+                server.NegotiatedTlsGroup != QuicTlsGroup.X25519MLKEM768 ||
+                client.NegotiatedTlsGroup != server.NegotiatedTlsGroup ||
+                (!resumed && (server.RemoteCertificate == null || client.RemoteCertificate == null)))
+            {
+                throw new InvalidOperationException($"Unexpected handshake. Resumed {server.IsResumed}/{client.IsResumed}, groups {server.NegotiatedTlsGroup}/{client.NegotiatedTlsGroup}.");
+            }
+
+            byte[] expected = new byte[32], actual = new byte[32];
+            server.ExportKeyingMaterial("EXPORTER-test", "binding"u8, expected);
+            client.ExportKeyingMaterial("EXPORTER-test", "binding"u8, actual);
+            if (!actual.SequenceEqual(expected) || actual.All(b => b == 0))
+            {
+                throw new InvalidOperationException("TLS exporter mismatch.");
+            }
+
+            await using QuicStream sender = await client.OpenOutboundStreamAsync(QuicStreamType.Bidirectional, token);
+            byte[] message = "test message"u8.ToArray();
+            await sender.WriteAsync(message, token);
+            await using QuicStream receiver = await server.AcceptInboundStreamAsync(token);
+            byte[] received = new byte[message.Length];
+            await receiver.ReadExactlyAsync(received, token);
+            if (!received.SequenceEqual(message))
+            {
+                throw new InvalidOperationException("QUIC stream transfer failed.");
+            }
+            sender.SetReliableOffset(message.Length);
+            sender.Abort(QuicAbortDirection.Write, 42);
+            try
+            {
+                await receiver.ReadExactlyAsync(received, token);
+                throw new InvalidOperationException("Expected a stream reset.");
+            }
+            catch (QuicException e) when (e.QuicError == QuicError.StreamAborted && e.ApplicationErrorCode == 42)
+            {
+            }
+            if (issueTicket)
+            {
+                server.SendResumptionTicket(ticketState);
+                clientOptions.ResumptionTicket = await ticket.Task.WaitAsync(token);
+            }
+        }
+
+        clientOptions.EchOuterAlpn = "\u0002h3"u8.ToArray();
+        try
+        {
+            await using var unexpected = await QuicConnection.ConnectAsync(clientOptions, token);
+            throw new InvalidOperationException("Accepted outer ALPN without an ECH configuration.");
+        }
+        catch (ArgumentException e) when (e.ParamName == "options")
+        {
+        }
+        clientOptions.EchConfigList = ech ? Convert.FromBase64String(echConfig) : default;
+        clientOptions.EchOuterAlpn = ech ? "\u0002h3"u8.ToArray() : default;
+
+        await ConnectAsync(resumed: false, issueTicket: true);
+        await ConnectAsync(resumed: true);
+        acceptTicket = false;
+        await ConnectAsync(resumed: false);
+        serverOptions = CreateServerOptions();
+        await ConnectAsync(resumed: false);
+        if (validations != 2)
+        {
+            throw new InvalidOperationException($"Expected two ticket validations within the original policy, got {validations}.");
+        }
+    }
+}
