@@ -14,6 +14,7 @@ if (!supported || log.LoadedLibrary?.Contains($" {expectedVersion} ({expectedCom
 }
 
 Console.WriteLine(log.LoadedLibrary);
+await ManagedQuic.TestAsync();
 return 0;
 
 sealed class QuicLog : EventListener

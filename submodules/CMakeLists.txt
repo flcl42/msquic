@@ -40,6 +40,25 @@ if(QUIC_TLS_LIB STREQUAL "openssl")
     # Keep the standalone X509 name checks used on cached peer certificates.
     # OpenSSL 4.1 otherwise omits them when configured with no-deprecated.
     list(APPEND OPENSSL_CONFIG_FLAGS enable-ech --api=4.0)
+
+    # A TLS ticket with an ML-DSA client certificate can exceed OpenSSL 4.1.1's
+    # 1500-byte ECH payload bound. Both peers need room for the encrypted inner
+    # ClientHello. Use the generated include directory ahead of the source tree
+    # so the pinned OpenSSL checkout remains untouched.
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/openssl/include/openssl/ech.h" ECH_HEADER)
+    if (NOT ECH_HEADER MATCHES "#define OSSL_ECH_MAX_PAYLOAD_LEN 1500 ")
+        message(FATAL_ERROR "Recheck the ECH payload limit for this OpenSSL version")
+    endif()
+    string(REPLACE "#define OSSL_ECH_MAX_PAYLOAD_LEN 1500 "
+        "/* Modified by Nethermind to support larger resumption tickets. */\n#define OSSL_ECH_MAX_PAYLOAD_LEN 8192 "
+        ECH_HEADER "${ECH_HEADER}")
+    set(ECH_BUILD_DIR "${QUIC_BUILD_DIR}/submodules/openssl")
+    if (WIN32)
+        file(GENERATE OUTPUT "${ECH_BUILD_DIR}/debug/include/openssl/ech.h" CONTENT "${ECH_HEADER}")
+        file(GENERATE OUTPUT "${ECH_BUILD_DIR}/release/include/openssl/ech.h" CONTENT "${ECH_HEADER}")
+    else()
+        file(GENERATE OUTPUT "${ECH_BUILD_DIR}/include/openssl/ech.h" CONTENT "${ECH_HEADER}")
+    endif()
 else()
     list(APPEND OPENSSL_CONFIG_FLAGS no-ssl3 no-afalgeng no-ssl no-ssl3-method no-padlockeng)
 endif()

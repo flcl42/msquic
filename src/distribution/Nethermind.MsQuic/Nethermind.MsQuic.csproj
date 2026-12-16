@@ -2,8 +2,10 @@
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <EnableDefaultItems>false</EnableDefaultItems>
-    <IncludeBuildOutput>false</IncludeBuildOutput>
-    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <RootNamespace>Nethermind.Net.Quic</RootNamespace>
+    <NoWarn>$(NoWarn);SYSLIB1054</NoWarn>
     <PackageId>Nethermind.MsQuic</PackageId>
     <_MsQuicVersionHeader>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../../inc/msquic.ver'))</_MsQuicVersionHeader>
     <_MsQuicMajor>$([System.Text.RegularExpressions.Regex]::Match('$(_MsQuicVersionHeader)', '(?m)(?&lt;=^#define VER_MAJOR )[0-9]+').Value)</_MsQuicMajor>
@@ -11,8 +13,9 @@
     <_MsQuicPatch>$([System.Text.RegularExpressions.Regex]::Match('$(_MsQuicVersionHeader)', '(?m)(?&lt;=^#define VER_PATCH )[0-9]+').Value)</_MsQuicPatch>
     <_MsQuicRevision>$([System.Text.RegularExpressions.Regex]::Match('$(_MsQuicVersionHeader)', '(?m)(?&lt;=^#define VER_FORK_REVISION )[0-9]+').Value)</_MsQuicRevision>
     <Version>$(_MsQuicMajor).$(_MsQuicMinor).$(_MsQuicPatch).$(_MsQuicRevision)</Version>
+    <AssemblyVersion>$(Version)</AssemblyVersion>
     <Authors>MsQuic contributors</Authors>
-    <Description>OpenSSL-backed MsQuic builds from the fork for System.Net.Quic.</Description>
+    <Description>Managed QUIC connections, listeners and streams for .NET 10 with OpenSSL-backed native MsQuic libraries.</Description>
     <PackageLicenseExpression>MIT AND Apache-2.0</PackageLicenseExpression>
     <PackageProjectUrl>https://github.com/flcl42/msquic</PackageProjectUrl>
     <RepositoryUrl>$(PackageProjectUrl)</RepositoryUrl>
@@ -23,6 +26,8 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Compile Include="Managed/**/*.cs" />
+    <None Include="Managed/licenses/*" Pack="true" PackagePath="licenses/dotnet-runtime/" />
     <None Include="README.md;../../../LICENSE;../../../THIRD-PARTY-NOTICES" Pack="true" PackagePath="/" />
     <None Include="../../../submodules/openssl/LICENSE.txt" Pack="true" PackagePath="licenses/OpenSSL.txt" />
     <None Include="Nethermind.MsQuic.targets" Pack="true" PackagePath="buildTransitive/" />
