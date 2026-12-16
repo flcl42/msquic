@@ -85,8 +85,11 @@ for both endpoints. Its public test keys and certificate pins are for testing on
   On a server requiring client certificates, `ClientSignatureAlgorithms` selects
   OpenSSL schemes such as `mldsa44`. Either endpoint can load a certificate chain
   and private key with `PemCertificate = new QuicPemCertificate(chainPath, keyPath)`.
-  Keep private keys protected. Peer validation still uses the .NET certificate
-  policy or your validation callback.
+  Keep private keys protected. Peer validation uses the .NET certificate policy
+  or your validation callback. If the OS cannot build a chain for a key that
+  bundled OpenSSL supports, validation fails by default. An explicit callback
+  can receive a null chain with `RemoteCertificateChainErrors`. Accept the
+  connection only after independently authenticating the peer.
 - Supply a binary `EchConfigList` and the private DNS `TargetHost` on clients.
   Set `EchOuterAlpn` to a TLS length-prefixed public protocol list to conceal
   the inner protocols. Without it OpenSSL sends the application list in both

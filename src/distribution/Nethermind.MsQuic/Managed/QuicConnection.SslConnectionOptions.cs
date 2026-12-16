@@ -214,8 +214,20 @@ public partial class QuicConnection
                     }
 
                     bool checkCertName = !chain!.ChainPolicy!.VerificationFlags.HasFlag(X509VerificationFlags.IgnoreInvalidName);
-                    if (!chain.Build(certificate))
+                    try
                     {
+                        if (!chain.Build(certificate))
+                        {
+                            sslPolicyErrors |= SslPolicyErrors.RemoteCertificateChainErrors;
+                        }
+                    }
+                    catch (CryptographicException) when (_validationCallback != null)
+                    {
+                        // The OS provider may be unable to build a chain for a key
+                        // supported by bundled OpenSSL (e.g. ML-DSA on OpenSSL 3.0).
+                        // Report the failure without presenting an empty chain as valid.
+                        chain.Dispose();
+                        chain = null;
                         sslPolicyErrors |= SslPolicyErrors.RemoteCertificateChainErrors;
                     }
                     if (_isClient && checkCertName && (string.IsNullOrEmpty(_targetHost) ||
