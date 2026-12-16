@@ -59,6 +59,12 @@ typedef struct CXPLAT_SEC_CONFIG {
 #endif
 
     //
+    // Protect client authentication policy until the first SSL_new.
+    //
+    CXPLAT_LOCK ClientAuthLock;
+    BOOLEAN ClientAuthInUse;
+
+    //
     // Pointer to the ticket key configuration for session resumption.
     //
     QUIC_TICKET_KEY_CONFIG* TicketKey;
@@ -1744,6 +1750,9 @@ CxPlatTlsSecConfigCreate(
     SecurityConfig->Callbacks = *TlsCallbacks;
     SecurityConfig->Flags = CredConfigFlags;
     SecurityConfig->TlsFlags = TlsCredFlags;
+    if (CredConfigFlags & QUIC_CREDENTIAL_FLAG_REQUIRE_CLIENT_AUTHENTICATION) {
+        CxPlatLockInitialize(&SecurityConfig->ClientAuthLock);
+    }
 
     //
     // Create the a SSL context for the security config.
@@ -2293,6 +2302,10 @@ CxPlatTlsSecConfigDelete(
     }
     CxPlatRwLockUninitialize(&SecurityConfig->EchLock);
 #endif
+    if (SecurityConfig->Flags & QUIC_CREDENTIAL_FLAG_REQUIRE_CLIENT_AUTHENTICATION) {
+        CxPlatLockUninitialize(&SecurityConfig->ClientAuthLock);
+    }
+
     if (SecurityConfig->SSLCtx != NULL) {
         SSL_CTX_free(SecurityConfig->SSLCtx);
     }
@@ -2554,9 +2567,13 @@ CxPlatTlsInitialize(
         memcpy((char*)TlsContext->ServerName, Config->ServerName, ServerNameLength + 1);
     }
 
-    //
-    // Create a SSL object for the connection.
-    //
+    if (Config->SecConfig->Flags & QUIC_CREDENTIAL_FLAG_REQUIRE_CLIENT_AUTHENTICATION) {
+        // Freeze the policy before OpenSSL copies it. The SSL_new calls
+        // themselves can proceed in parallel.
+        CxPlatLockAcquire(&Config->SecConfig->ClientAuthLock);
+        Config->SecConfig->ClientAuthInUse = TRUE;
+        CxPlatLockRelease(&Config->SecConfig->ClientAuthLock);
+    }
 
     TlsContext->Ssl = SSL_new(Config->SecConfig->SSLCtx);
     if (TlsContext->Ssl == NULL) {
@@ -3273,6 +3290,35 @@ CxPlatSecConfigParamSet(
         const void* Buffer
     )
 {
+    if (Param == QUIC_PARAM_CONFIGURATION_CLIENT_SIGNATURE_ALGORITHMS) {
+        if ((SecConfig->Flags & QUIC_CREDENTIAL_FLAG_CLIENT) ||
+            !(SecConfig->Flags & QUIC_CREDENTIAL_FLAG_REQUIRE_CLIENT_AUTHENTICATION)) {
+            return QUIC_STATUS_NOT_SUPPORTED;
+        }
+
+        // Require one terminated list. OpenSSL's '?' prefix would allow
+        // unrecognized schemes to be silently skipped.
+        const char* Algorithms = (const char*)Buffer;
+        if (Algorithms == NULL || BufferLength < 2 ||
+            Algorithms[BufferLength - 1] != '\0' ||
+            memchr(Algorithms, '\0', BufferLength - 1) != NULL ||
+            memchr(Algorithms, '?', BufferLength - 1) != NULL) {
+            return QUIC_STATUS_INVALID_PARAMETER;
+        }
+
+        QUIC_STATUS Status;
+        CxPlatLockAcquire(&SecConfig->ClientAuthLock);
+        if (SecConfig->ClientAuthInUse) {
+            Status = QUIC_STATUS_INVALID_STATE;
+        } else if (SSL_CTX_set1_client_sigalgs_list(SecConfig->SSLCtx, Algorithms) != 1) {
+            Status = QUIC_STATUS_INVALID_PARAMETER;
+        } else {
+            Status = QUIC_STATUS_SUCCESS;
+        }
+        CxPlatLockRelease(&SecConfig->ClientAuthLock);
+        return Status;
+    }
+
 #ifdef CXPLAT_OPENSSL_ECH
     if (!CxPlatTlsSupportsEch()) {
         return QUIC_STATUS_NOT_SUPPORTED;
