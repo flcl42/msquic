@@ -76,6 +76,8 @@ A client with a configured list requires ECH acceptance before delivering CONNEC
 
 TLS 1.3 session resumption remains available. A client using an ECH list or a listener using an ECH key configuration disables 0-RTT, including on an ordinary handshake served by that configuration. For an ECH offer routed to an opted-in listener, version and transport parameter checks use the ClientHello processed by TLS. That handshake retains the QUIC version in the Initial header because the server prepares its own transport parameters before it can decrypt the inner offer. Ordinary listeners retain compatible version negotiation. [QUIC and TLS](https://www.rfc-editor.org/rfc/rfc9001.html)
 
+OpenSSL limits the encrypted ClientHello to 1500 bytes. A resumption ticket that carries a large client certificate or application state can exceed that, and the handshake then fails with a `decode_error` alert. The bundled OpenSSL build raises the limit to 8192 bytes. An external OpenSSL keeps its own limit, and both peers need room for the offer.
+
 ### Client authentication on OpenSSL servers
 
 Set [QUIC_PARAM_CONFIGURATION_CLIENT_SIGNATURE_ALGORITHMS](Settings.md#client-signature-algorithms) to select the signature schemes requested from clients.
