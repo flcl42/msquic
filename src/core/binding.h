@@ -370,8 +370,7 @@ QuicBindingMatchesCibirId(
 }
 
 //
-// Looks up the listener based on the ALPN list. Optionally, outputs the
-// first ALPN that matches.
+// Holds a start reference on the listener selected by destination and outer ALPN.
 //
 _IRQL_requires_max_(PASSIVE_LEVEL)
 _Success_(return != NULL)
@@ -379,7 +378,8 @@ QUIC_LISTENER*
 QuicBindingGetListener(
     _In_ QUIC_BINDING* Binding,
     _In_ QUIC_CONNECTION* Connection,
-    _Inout_ QUIC_NEW_CONNECTION_INFO* Info
+    _Inout_ QUIC_NEW_CONNECTION_INFO* Info,
+    _In_ BOOLEAN EchOffered
     );
 
 //
@@ -403,12 +403,12 @@ QuicBindingUnregisterListener(
     );
 
 //
-// Passes the connection to the binding to (possibly) accept it.
+// Indicates the new connection and releases the selected listener start reference.
 //
 _IRQL_requires_max_(PASSIVE_LEVEL)
 void
 QuicBindingAcceptConnection(
-    _In_ QUIC_BINDING* Binding,
+    _In_opt_ QUIC_LISTENER* Listener,
     _In_ QUIC_CONNECTION* Connection,
     _In_ QUIC_NEW_CONNECTION_INFO* Info
     );
