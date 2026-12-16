@@ -1016,6 +1016,10 @@ CxPlatTlsSecConfigCreate(
     }
 #endif
 
+    if (CredConfig->Flags & QUIC_CREDENTIAL_FLAG_ENABLE_X25519MLKEM768) {
+        return QUIC_STATUS_NOT_SUPPORTED;
+    }
+
     if (CredConfig->Reserved != NULL) {
         return QUIC_STATUS_INVALID_PARAMETER; // Not currently used and should be NULL.
     }
