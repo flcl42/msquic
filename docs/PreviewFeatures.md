@@ -71,3 +71,7 @@ Each new handshake takes a snapshot of the configured ECH key material. The serv
 A client with a configured list requires ECH acceptance before delivering CONNECTED. On rejection it verifies the certificate for the public name and closes the connection before sending application data. The application can obtain fresh configuration and start a new connection. Automatic retries and a retry-config getter are outside this preview. A server with a current ECH key can advertise its retry configuration to other implementations. [RFC 9849 §6.1.6](https://www.rfc-editor.org/rfc/rfc9849.html#section-6.1.6)
 
 TLS 1.3 session resumption remains available. A client using an ECH list or a listener using an ECH key configuration disables 0-RTT, including on an ordinary handshake served by that configuration. For an ECH offer routed to an opted-in listener, version and transport parameter checks use the ClientHello processed by TLS. That handshake retains the QUIC version in the Initial header because the server prepares its own transport parameters before it can decrypt the inner offer. Ordinary listeners retain compatible version negotiation. [QUIC and TLS](https://www.rfc-editor.org/rfc/rfc9001.html)
+
+### Client authentication on OpenSSL servers
+
+Set [QUIC_PARAM_CONFIGURATION_CLIENT_SIGNATURE_ALGORITHMS](Settings.md#client-signature-algorithms) to select the signature schemes requested from clients.
