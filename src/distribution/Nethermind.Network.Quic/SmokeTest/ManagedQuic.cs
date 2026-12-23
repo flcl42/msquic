@@ -84,6 +84,7 @@ internal static class ManagedQuic
         };
 
         bool rejectHandshake = true;
+        bool disposeBeforeReject = false;
         CancellationToken shutdown = default;
         QuicServerConnectionOptions serverOptions = CreateServerOptions();
         await using QuicListener listener = await QuicListener.ListenAsync(new()
@@ -91,7 +92,7 @@ internal static class ManagedQuic
             EnableEch = ech,
             ListenEndPoint = new IPEndPoint(address, 0),
             ApplicationProtocols = [protocol],
-            ConnectionOptionsCallback = (connection, hello, _) =>
+            ConnectionOptionsCallback = async (connection, hello, _) =>
             {
                 if (hello.ServerName != (ech ? "cover.test" : "localhost") ||
                     !connection.ClientHelloApplicationProtocols.Contains(ech ? SslApplicationProtocol.Http3 : identity) ||
@@ -102,9 +103,13 @@ internal static class ManagedQuic
                 shutdown = connection.ConnectionShutdownToken;
                 if (rejectHandshake)
                 {
+                    if (disposeBeforeReject)
+                    {
+                        await connection.DisposeAsync();
+                    }
                     throw new InvalidOperationException("Test handshake rejection.");
                 }
-                return ValueTask.FromResult(serverOptions);
+                return serverOptions;
             },
         }, token);
 
@@ -205,23 +210,32 @@ internal static class ManagedQuic
         clientOptions.EchConfigList = ech ? Convert.FromBase64String(echConfig) : default;
         clientOptions.EchOuterAlpn = ech ? "\u0002h3"u8.ToArray() : default;
 
-        try
+        async Task ExpectRejectionAsync()
         {
-            await using var unexpected = await QuicConnection.ConnectAsync(clientOptions, token);
-            throw new InvalidOperationException("Connected despite a rejected handshake.");
-        }
-        catch (AuthenticationException)
-        {
-        }
-        try
-        {
-            await using var unexpected = await listener.AcceptConnectionAsync(token);
-            throw new InvalidOperationException("Accepted a rejected handshake.");
-        }
-        catch (QuicException e) when (e.QuicError == QuicError.CallbackError && shutdown.IsCancellationRequested)
-        {
+            try
+            {
+                await using var unexpected = await QuicConnection.ConnectAsync(clientOptions, token);
+                throw new InvalidOperationException("Connected despite a rejected handshake.");
+            }
+            catch (AuthenticationException)
+            {
+            }
+            try
+            {
+                await using var unexpected = await listener.AcceptConnectionAsync(token);
+                throw new InvalidOperationException("Accepted a rejected handshake.");
+            }
+            catch (QuicException e) when (!disposeBeforeReject && e.QuicError == QuicError.CallbackError && shutdown.IsCancellationRequested)
+            {
+            }
+            catch (ObjectDisposedException) when (disposeBeforeReject && shutdown.IsCancellationRequested)
+            {
+            }
         }
 
+        await ExpectRejectionAsync();
+        disposeBeforeReject = true;
+        await ExpectRejectionAsync();
         rejectHandshake = false;
         await ConnectAsync(resumed: false, issueTicket: true);
         await ConnectAsync(resumed: true);
@@ -235,6 +249,34 @@ internal static class ManagedQuic
         if (validations != 2)
         {
             throw new InvalidOperationException($"Expected two ticket validations within the original policy, got {validations}.");
+        }
+
+        var closed = new TaskCompletionSource<QuicConnection>(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task RegisterForShutdownAsync()
+        {
+            QuicConnection server = await listener.AcceptConnectionAsync(token);
+            server.ConnectionShutdownToken.Register(() => closed.SetResult(server));
+        }
+
+        clientOptions.ResumptionTicket = default;
+        QuicConnection peer = await QuicConnection.ConnectAsync(clientOptions, token);
+        QuicConnection closedServer;
+        await using (peer)
+        {
+            await RegisterForShutdownAsync();
+            // Drop the listener's copy of the token and leave the accept continuation
+            // so that only the shutdown registration retains the server connection.
+            shutdown = default;
+            await Task.Yield();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            await peer.CloseAsync(2, token);
+            closedServer = await closed.Task.WaitAsync(token);
+        }
+        await closedServer.DisposeAsync();
+        if (!closedServer.ConnectionShutdownToken.IsCancellationRequested || !peer.ConnectionShutdownToken.IsCancellationRequested)
+        {
+            throw new InvalidOperationException("Disposed connections must still report shutdown.");
         }
     }
 }

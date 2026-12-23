@@ -224,6 +224,7 @@ public sealed partial class QuicListener : IAsyncDisposable
         await Task.CompletedTask.ConfigureAwait(ConfigureAwaitOptions.ForceYielding);
 
         bool wrapException = false;
+        CancellationToken shutdownToken = connection.ShutdownTokenForHandshake;
         CancellationToken cancellationToken = default;
 
         // In certain cases MsQuic will not impose the handshake idle timeout on their side, see
@@ -232,7 +233,7 @@ public sealed partial class QuicListener : IAsyncDisposable
         TimeSpan handshakeTimeout = QuicDefaults.HandshakeTimeout;
         try
         {
-            using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token, connection.ConnectionShutdownToken);
+            using CancellationTokenSource linkedCts = CancellationTokenSource.CreateLinkedTokenSource(_disposeCts.Token, shutdownToken);
             cancellationToken = linkedCts.Token;
             // Initial timeout for retrieving connection options.
             linkedCts.CancelAfter(handshakeTimeout);
@@ -267,7 +268,7 @@ public sealed partial class QuicListener : IAsyncDisposable
 
             await connection.DisposeAsync().ConfigureAwait(false);
         }
-        catch (OperationCanceledException oce) when (cancellationToken.IsCancellationRequested && !connection.ConnectionShutdownToken.IsCancellationRequested)
+        catch (OperationCanceledException oce) when (cancellationToken.IsCancellationRequested && !shutdownToken.IsCancellationRequested)
         {
             // Handshake cancelled by options.HandshakeTimeout, probably stalled:
             // 1. Connection must be killed so dispose it and by that shut it down --> application error code doesn't matter here as this is a transport error.
@@ -291,13 +292,11 @@ public sealed partial class QuicListener : IAsyncDisposable
             // 1. Dispose the connection and by that shut it down --> application error code doesn't matter here as this is a transport error.
             // 2. Connection cannot be handed out since it's useless --> propagate the exception as-is, listener will pass it to the caller.
 
-            if (wrapException && connection.ConnectionShutdownToken.IsCancellationRequested)
+            if (wrapException && shutdownToken.IsCancellationRequested)
             {
-                // The connection was closed while we were waiting for the connection options callback to complete
-                // ex is going to be an OperationCanceledException, but we want to propagate the original exception.
-                // Since the inner _connectedTcs is already transitioned to faulted state (because ConnectionShutdownToken
-                // fired), the parameters to FinishHandshakeAsync are not going to be validated and it will return the
-                // faulted task.
+                // The connection closed during the options callback, possibly because the callback disposed it.
+                // Shutdown faults _connectedTcs before canceling the token, so FinishHandshakeAsync returns
+                // the original handshake failure without inspecting the options.
                 ValueTask task = connection.FinishHandshakeAsync(null!, null!, default);
                 Debug.Assert(task.IsCompleted);
 

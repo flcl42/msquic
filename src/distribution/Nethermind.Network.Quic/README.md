@@ -105,7 +105,10 @@ for both endpoints. Its public test keys and certificate pins are for testing on
   this transport parameter. The wrapper discards incoming datagrams.
 - Register cleanup on `QuicConnection.ConnectionShutdownToken` in the
   listener's connection options callback to release resources even if the
-  handshake fails. Callbacks run on the transport thread and must return promptly.
+  handshake fails. Reading this property keeps the connection alive until
+  shutdown. The token remains readable after disposal. Callbacks run on the
+  transport thread and must return promptly. Do not wait for `CloseAsync` or
+  `DisposeAsync` in a callback. Shutdown cannot complete until callbacks return.
 - Use `ExportKeyingMaterial(label, context, output)` after the handshake for
   TLS 1.3 channel binding. Both sides must agree on label, context and length.
 - For resumption, reuse one `QuicServerConnectionOptions` instance

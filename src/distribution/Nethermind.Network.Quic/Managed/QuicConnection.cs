@@ -143,9 +143,25 @@ public sealed partial class QuicConnection : IAsyncDisposable
 
     private readonly CancellationTokenSource _shutdownTokenSource = new CancellationTokenSource();
 
-    /// <summary>Cancelled on connection shutdown, including failed handshakes.</summary>
-    /// <remarks>Callbacks run on the transport thread and must return promptly.</remarks>
-    public CancellationToken ConnectionShutdownToken => _shutdownTokenSource.Token;
+    // The listener needs the token during the handshake without rooting every accepted connection.
+    internal CancellationToken ShutdownTokenForHandshake { get; }
+
+    /// <summary>Gets a token canceled at connection shutdown, including failed handshakes.</summary>
+    /// <remarks>
+    /// Accessing this property keeps the connection alive until shutdown. The token remains
+    /// readable after disposal. Callbacks run on the transport thread and must return promptly.
+    /// Do not wait for <see cref="CloseAsync"/> or <see cref="DisposeAsync"/> in a callback.
+    /// Shutdown cannot complete until the callbacks return.
+    /// </remarks>
+    public CancellationToken ConnectionShutdownToken
+    {
+        get
+        {
+            // Share the lifetime handle used by DisposeAsync. The native callback has only a weak reference.
+            _ = _shutdownTcs.GetFinalTask(this);
+            return ShutdownTokenForHandshake;
+        }
+    }
 
     private readonly Channel<QuicStream> _acceptQueue = Channel.CreateUnbounded<QuicStream>(new UnboundedChannelOptions()
     {
@@ -324,6 +340,7 @@ public sealed partial class QuicConnection : IAsyncDisposable
     /// </summary>
     private unsafe QuicConnection()
     {
+        ShutdownTokenForHandshake = _shutdownTokenSource.Token;
         GCHandle context = GCHandle.Alloc(this, GCHandleType.Weak);
         try
         {
@@ -358,6 +375,7 @@ public sealed partial class QuicConnection : IAsyncDisposable
     /// <param name="info">Related data from the NEW_CONNECTION listener event.</param>
     internal unsafe QuicConnection(QUIC_HANDLE* handle, QUIC_NEW_CONNECTION_INFO* info)
     {
+        ShutdownTokenForHandshake = _shutdownTokenSource.Token;
         GCHandle context = GCHandle.Alloc(this, GCHandleType.Weak);
         try
         {
