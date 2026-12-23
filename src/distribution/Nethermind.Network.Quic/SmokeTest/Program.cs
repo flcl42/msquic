@@ -14,16 +14,17 @@ if (!supported || log.LoadedLibrary?.Contains($" {expectedVersion} ({expectedCom
 }
 
 Console.WriteLine(log.LoadedLibrary);
-await ManagedQuic.TestAsync();
+await ManagedQuic.TestAsync(log);
 return 0;
 
 sealed class QuicLog : EventListener
 {
     public string? LoadedLibrary { get; private set; }
+    public bool DatagramSendEnabled { get; private set; }
 
     protected override void OnEventSourceCreated(EventSource eventSource)
     {
-        if (eventSource.Name == "Private.InternalDiagnostics.System.Net.Quic")
+        if (eventSource.Name is "Private.InternalDiagnostics.System.Net.Quic" or "Private.InternalDiagnostics.Nethermind.Network.Quic")
         {
             EnableEvents(eventSource, EventLevel.Informational);
         }
@@ -38,9 +39,18 @@ sealed class QuicLog : EventListener
 
         foreach (object? value in eventData.Payload)
         {
-            if (value is string message && message.StartsWith("Loaded MsQuic library", StringComparison.Ordinal))
+            if (value is not string message)
+            {
+                continue;
+            }
+
+            if (message.StartsWith("Loaded MsQuic library", StringComparison.Ordinal))
             {
                 LoadedLibrary = message;
+            }
+            else if (message.Contains("DATAGRAM_STATE_CHANGED { SendEnabled = 1", StringComparison.Ordinal))
+            {
+                DatagramSendEnabled = true;
             }
         }
     }

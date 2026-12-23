@@ -99,6 +99,16 @@ for both endpoints. Its public test keys and certificate pins are for testing on
   and `NegotiatedApplicationProtocol` after the handshake before admitting traffic.
   A configured client requires ECH acceptance. A server may also accept ordinary
   handshakes. See the [native preview](https://github.com/flcl42/msquic/blob/main/docs/PreviewFeatures.md#encrypted-clienthello).
+- Set `EnableDatagramReceive` on client or server options to advertise QUIC
+  DATAGRAM support during the handshake. This is off by default. It lets
+  stream-only applications interoperate with WebTransport peers that require
+  this transport parameter. The wrapper discards incoming datagrams.
+- Register cleanup on `QuicConnection.ConnectionShutdownToken` in the
+  listener's connection options callback to release resources even if the
+  handshake fails. Reading this property keeps the connection alive until
+  shutdown. The token remains readable after disposal. Callbacks run on the
+  transport thread and must return promptly. Do not wait for `CloseAsync` or
+  `DisposeAsync` in a callback. Shutdown cannot complete until callbacks return.
 - Use `ExportKeyingMaterial(label, context, output)` after the handshake for
   TLS 1.3 channel binding. Both sides must agree on label, context and length.
 - For resumption, reuse one `QuicServerConnectionOptions` instance

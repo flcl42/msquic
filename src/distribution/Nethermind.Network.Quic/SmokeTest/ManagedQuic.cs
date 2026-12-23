@@ -2,25 +2,34 @@
 
 using System.Net;
 using System.Net.Security;
+using System.Security.Authentication;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Nethermind.Network.Quic;
 
 internal static class ManagedQuic
 {
-    internal static async Task TestAsync()
+    internal static async Task TestAsync(QuicLog log)
     {
         if (!QuicListener.IsSupported || !QuicConnection.IsSupported)
         {
             throw new PlatformNotSupportedException("The packaged QUIC wrapper could not load its native library.");
         }
 
-        await TestEndpointAsync(IPAddress.Loopback, ech: false);
-        await TestEndpointAsync(System.Net.Sockets.Socket.OSSupportsIPv6 ? IPAddress.IPv6Loopback : IPAddress.Loopback, ech: true);
+        await TestEndpointAsync(IPAddress.Loopback, ech: false, datagrams: false);
+        if (log.DatagramSendEnabled)
+        {
+            throw new InvalidOperationException("Datagram receive was enabled by default.");
+        }
+        await TestEndpointAsync(System.Net.Sockets.Socket.OSSupportsIPv6 ? IPAddress.IPv6Loopback : IPAddress.Loopback, ech: true, datagrams: true);
+        if (!log.DatagramSendEnabled)
+        {
+            throw new InvalidOperationException("The peer did not advertise datagram support.");
+        }
         Console.WriteLine("Managed QUIC, hybrid mTLS, ECH, exporter, stream and resumption checks passed.");
     }
 
-    private static async Task TestEndpointAsync(IPAddress address, bool ech)
+    private static async Task TestEndpointAsync(IPAddress address, bool ech, bool datagrams)
     {
         // Public RFC 7748 test vector and cover.test ECH configuration from HandshakeTest.cpp.
         const string echConfig = "AD3+DQA5MwAgACCFIPAJiTCnVHSLfdy0PvdaDb86DSY4GvTrpKmOqptOagAEAAEAAUAKY292ZXIudGVzdAAA";
@@ -55,6 +64,7 @@ internal static class ManagedQuic
             DefaultCloseErrorCode = 2,
             EnableX25519MLKEM768 = true,
             EnableReliableReset = true,
+            EnableDatagramReceive = datagrams,
             MinimumMtu = (ushort)(address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? 1228 : 1248),
             MaximumMtu = 1248,
             EchKeys = ech ? System.Text.Encoding.ASCII.GetBytes(echKeys) : default,
@@ -73,13 +83,16 @@ internal static class ManagedQuic
             },
         };
 
+        bool rejectHandshake = true;
+        bool disposeBeforeReject = false;
+        CancellationToken shutdown = default;
         QuicServerConnectionOptions serverOptions = CreateServerOptions();
         await using QuicListener listener = await QuicListener.ListenAsync(new()
         {
             EnableEch = ech,
             ListenEndPoint = new IPEndPoint(address, 0),
             ApplicationProtocols = [protocol],
-            ConnectionOptionsCallback = (connection, hello, _) =>
+            ConnectionOptionsCallback = async (connection, hello, _) =>
             {
                 if (hello.ServerName != (ech ? "cover.test" : "localhost") ||
                     !connection.ClientHelloApplicationProtocols.Contains(ech ? SslApplicationProtocol.Http3 : identity) ||
@@ -87,7 +100,16 @@ internal static class ManagedQuic
                 {
                     throw new InvalidOperationException("Missing ClientHello metadata.");
                 }
-                return ValueTask.FromResult(serverOptions);
+                shutdown = connection.ConnectionShutdownToken;
+                if (rejectHandshake)
+                {
+                    if (disposeBeforeReject)
+                    {
+                        await connection.DisposeAsync();
+                    }
+                    throw new InvalidOperationException("Test handshake rejection.");
+                }
+                return serverOptions;
             },
         }, token);
 
@@ -163,6 +185,17 @@ internal static class ManagedQuic
                 server.SendResumptionTicket(ticketState);
                 clientOptions.ResumptionTicket = await ticket.Task.WaitAsync(token);
             }
+
+            if (shutdown != server.ConnectionShutdownToken || shutdown.IsCancellationRequested)
+            {
+                throw new InvalidOperationException("Expected a live connection shutdown token.");
+            }
+            using var registration = shutdown.Register(() => throw new InvalidOperationException("Test callback failure."));
+            await server.CloseAsync(2, token);
+            if (!shutdown.IsCancellationRequested)
+            {
+                throw new InvalidOperationException("Missing connection shutdown notification.");
+            }
         }
 
         clientOptions.EchOuterAlpn = "\u0002h3"u8.ToArray();
@@ -177,6 +210,33 @@ internal static class ManagedQuic
         clientOptions.EchConfigList = ech ? Convert.FromBase64String(echConfig) : default;
         clientOptions.EchOuterAlpn = ech ? "\u0002h3"u8.ToArray() : default;
 
+        async Task ExpectRejectionAsync()
+        {
+            try
+            {
+                await using var unexpected = await QuicConnection.ConnectAsync(clientOptions, token);
+                throw new InvalidOperationException("Connected despite a rejected handshake.");
+            }
+            catch (AuthenticationException)
+            {
+            }
+            try
+            {
+                await using var unexpected = await listener.AcceptConnectionAsync(token);
+                throw new InvalidOperationException("Accepted a rejected handshake.");
+            }
+            catch (QuicException e) when (!disposeBeforeReject && e.QuicError == QuicError.CallbackError && shutdown.IsCancellationRequested)
+            {
+            }
+            catch (ObjectDisposedException) when (disposeBeforeReject && shutdown.IsCancellationRequested)
+            {
+            }
+        }
+
+        await ExpectRejectionAsync();
+        disposeBeforeReject = true;
+        await ExpectRejectionAsync();
+        rejectHandshake = false;
         await ConnectAsync(resumed: false, issueTicket: true);
         await ConnectAsync(resumed: true);
         acceptTicket = false;
@@ -189,6 +249,34 @@ internal static class ManagedQuic
         if (validations != 2)
         {
             throw new InvalidOperationException($"Expected two ticket validations within the original policy, got {validations}.");
+        }
+
+        var closed = new TaskCompletionSource<QuicConnection>(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task RegisterForShutdownAsync()
+        {
+            QuicConnection server = await listener.AcceptConnectionAsync(token);
+            server.ConnectionShutdownToken.Register(() => closed.SetResult(server));
+        }
+
+        clientOptions.ResumptionTicket = default;
+        QuicConnection peer = await QuicConnection.ConnectAsync(clientOptions, token);
+        QuicConnection closedServer;
+        await using (peer)
+        {
+            await RegisterForShutdownAsync();
+            // Drop the listener's copy of the token and leave the accept continuation
+            // so that only the shutdown registration retains the server connection.
+            shutdown = default;
+            await Task.Yield();
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            await peer.CloseAsync(2, token);
+            closedServer = await closed.Task.WaitAsync(token);
+        }
+        await closedServer.DisposeAsync();
+        if (!closedServer.ConnectionShutdownToken.IsCancellationRequested || !peer.ConnectionShutdownToken.IsCancellationRequested)
+        {
+            throw new InvalidOperationException("Disposed connections must still report shutdown.");
         }
     }
 }
